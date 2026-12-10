@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="SimpleAppHub/SimpleAppHub.csproj" />
+  <Project Path="SimpleAppHub.Plugin/SimpleAppHub.Plugin.csproj" />
+</Solution>

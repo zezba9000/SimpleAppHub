@@ -18,7 +18,7 @@ All plugins **must** reference `SimpleAppHub.Plugin` and implement its interface
 
 ## Starting point
 
-From the repository root, build with `dotnet build SimpleAppHub.slnx` and run with `dotnet run --project SimpleAppHub`.
+Check out [SimpleUpdate](https://github.com/zezba9000/SimpleUpdate) beside this repository for the built-in hub updater. From the repository root, build with `dotnet build SimpleAppHub.slnx` and run with `dotnet run --project SimpleAppHub`. For a store-managed build or a checkout without SimpleUpdate, pass `-p:EnableBuiltInUpdates=false`.
 Run the offline integration checks with `dotnet run --project SimpleAppHub.Tests`.
 
 The first milestone is a working catalog-to-install flow. To try it without a server:
@@ -113,6 +113,7 @@ Located in `SimpleAppHub.Plugin`:
 - Target framework: `net10.0`
 - Avalonia UI (Fluent theme)
 - Implicit usings and nullable enabled
+- Use `publish_to_github.bat` or `sh publish_to_github.sh` for updater-ready hub release ZIPs. These are separate from CodeRepos catalog packages; see the [publishing instructions](README.md#publishing-a-github-release).
 
 ## Next implementation milestones
 

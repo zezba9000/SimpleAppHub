@@ -25,7 +25,21 @@ public partial class MainWindow : Window
     private bool _refreshingResults;
 
     public MainWindow() : this(HubSettings.DefaultFile, new HttpClientHandler(),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SimpleAppHub", "Cache", "Catalogs")) { }
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SimpleAppHub", "Cache", "Catalogs"))
+    {
+#if BUILT_IN_UPDATES
+        AttachHubUpdates();
+#endif
+    }
+
+#if BUILT_IN_UPDATES
+    internal void AttachHubUpdates(Func<CancellationToken, Task<SimpleUpdate.Integrations.UpdateButton.Offer?>>? check = null)
+    {
+        HubUpdates.IsVisible = true;
+        SimpleUpdate.Integrations.UpdateButton.Attach(this, HubUpdates,
+            "SimpleAppHub will close and restart. Save your work in any apps launched from the hub before continuing.", check);
+    }
+#endif
 
     internal MainWindow(string settingsFile, HttpMessageHandler handler, string? cacheDirectory = null)
     {
@@ -34,6 +48,7 @@ public partial class MainWindow : Window
         _client = new HttpClient(handler);
         _cookies = handler is HttpClientHandler { UseCookies: true } http ? http.CookieContainer : null;
         InitializeComponent();
+        Title += $" v{typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}";
         Channels.ItemsSource = Enum.GetValues<ReleaseChannel>();
         Channels.SelectedItem = ReleaseChannel.Release;
         Search.TextChanged += (_, _) => FilterApps();

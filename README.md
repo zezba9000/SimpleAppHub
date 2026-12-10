@@ -4,7 +4,7 @@ SimpleAppHub is an Avalonia desktop app for browsing catalogs and installing, la
 
 ## Try the public catalog
 
-1. With the .NET 10 SDK installed, run `dotnet run --project SimpleAppHub` from the repository root.
+1. Install the .NET 10 SDK and check out [SimpleUpdate](https://github.com/zezba9000/SimpleUpdate) beside this repository (`../SimpleUpdate`). Run `dotnet run --project SimpleAppHub` from the hub repository root. To run without that checkout, add `-p:EnableBuiltInUpdates=false`.
 2. Select **SimpleAppHub.TestApp** in **Catalog**, choose the matching package, and click **Install version**. You can choose a writable install location in **Settings** first.
 3. Open **Installed → Launch**. The test app should display “SimpleAppHub Test App.” Use **Uninstall version** to remove it.
 
@@ -15,3 +15,29 @@ URL catalogs are cached between launches. The hub uses the server's freshness li
 The hub honors `no-store` and `no-cache`. If a server is temporarily unavailable and its policy permits using an older copy, the hub shows the cached catalog with a notice. This cache is for catalog JSON only, not package ZIPs or local catalog files.
 
 Run `dotnet run --project SimpleAppHub.Tests` for the offline integration suite. To check the actual published TestApp against a temporary install location, run `dotnet run --project SimpleAppHub.Tests -- --verify-published`.
+
+## Updating SimpleAppHub itself
+
+The window title shows the running version. Portable builds check [SimpleAppHub releases](https://github.com/zezba9000/SimpleAppHub/releases) at startup without interrupting catalog browsing. Use **Check for updates** at the bottom of the window to check manually. A newer stable release is installed only after you choose **Install and restart**. This is separate from **Catalog → Update to latest**, which updates the selected catalog app.
+
+For in-place updates, extract an entire `SimpleAppHub-<rid>.zip` into a writable directory and launch the executable there. Development builds and plain `dotnet publish` output do not have the ownership manifest required for an in-place update.
+
+For a store-managed build (e.g. Flathub), publish to a separate directory with:
+
+```sh
+dotnet publish SimpleAppHub -c Release -r linux-x64 --self-contained true -p:EnableBuiltInUpdates=false -o artifacts/store/linux-x64
+```
+
+This omits SimpleUpdate, its GitHub check, restart helper, configuration and button. It does not need the sibling checkout. The version display and catalog app management still work.
+
+## Publishing a GitHub release
+
+With the sibling SimpleUpdate checkout, Python 3 and the .NET SDK, test a real release ZIP locally:
+
+```powershell
+.\publish_to_github.bat 1.0.0 --package-only win-x64
+```
+
+On Unix use `sh publish_to_github.sh` with the same arguments. The script stamps the project version, updater configuration and Windows manifest. A single-target ZIP goes to `artifacts/publish/releases/v<version>/<rid>/`. Omit the RID to package all seven supported targets (Windows x64/x86/Arm64, Linux x64/Arm64, macOS x64/Arm64).
+
+To publish, commit and push the intended source and version first, then run `.\publish_to_github.bat <version>` with the GitHub CLI authenticated for this repository. It builds the full set, uploads to a draft, verifies asset sizes and SHA-256 digests, then marks the release public and latest. Use `<version> --upload-only` to retry from the completed `all/` directory. The script does not commit or push source changes.

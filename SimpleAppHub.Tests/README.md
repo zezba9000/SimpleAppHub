@@ -8,6 +8,8 @@ dotnet run --project SimpleAppHub.Tests
 
 After building the solution in Debug, `dotnet run --project SimpleAppHub.Tests --no-build` reruns the suite. This is a console runner, not a `dotnet test` project; it prints each scenario and exits nonzero on any failure.
 
+The default build uses a sibling [SimpleUpdate](https://github.com/zezba9000/SimpleUpdate) checkout. The desktop scenario checks the window version and drives an offline update offer through dismissal, confirmation and a failed install. Run `dotnet run --project SimpleAppHub.Tests -p:EnableBuiltInUpdates=false` to exercise the store build without the update control or dependency.
+
 The runner references the desktop app and uses Avalonia's headless backend for the window checks. Once packages are restored, all scenarios run offline. They use isolated temporary locations and settings; the HTTP source checks serve fixture bytes through an in-process handler.
 
 - Catalog fields, release order and channels, relative download URLs, exact download bytes, OS-family filtering, and nonblocking architecture/version mismatches.
@@ -20,6 +22,8 @@ The runner references the desktop app and uses Avalonia's headless backend for t
 - First-run remote seeding, upgrades from single- and multi-catalog settings (including empty or duplicate feeds), preservation of install locations and source order, and saved removal across restart.
 - The default remote uses a controlled in-process HTTP handler in the window tests: a pending request, an HTTP failure, a successful response and a late response after removal exercise real UI behavior without contacting GitHub.
 - Combined results, same-ID source routing, protected sample, editing the default address, duplicate and failed additions, unavailable sources, reload, and removal without uninstalling.
+
+Run `python3 -B tools/test_publish_to_github.py` (`py -3 -B tools/test_publish_to_github.py` on Windows) from the repository root to test the release launchers, draft upload, digest verification and retry without contacting GitHub.
 
 ## Check the published catalog
 

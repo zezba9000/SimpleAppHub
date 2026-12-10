@@ -91,10 +91,45 @@ internal static class DesktopSmoke
             }
             try
             {
+#if BUILT_IN_UPDATES
+                int checks = 0, installs = 0;
+                window.AttachHubUpdates(_ =>
+                {
+                    checks++;
+                    return Task.FromResult<SimpleUpdate.Integrations.UpdateButton.Offer?>(new("99.0.0", _ =>
+                    {
+                        installs++;
+                        throw new IOException("fixture: failed to stage update");
+                    }));
+                });
+#endif
                 window.Show();
                 await Ready();
                 var search = Control<TextBox>("Search");
                 Check(window.Icon != null, "Missing app icon");
+                var version = typeof(MainWindow).Assembly.GetName().Version!.ToString(3);
+                Check(window.Title == $"SimpleAppHub v{version}", "Window title does not show the running version");
+                var hubUpdates = Control<Button>("HubUpdates");
+#if BUILT_IN_UPDATES
+                using var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "simpleupdate.json")));
+                Check(config.RootElement.GetProperty("version").GetString() == version, "Update config differs from running version");
+                Check(checks == 1 && installs == 0 && hubUpdates.IsEffectivelyVisible && Equals(hubUpdates.Content, "Update available…")
+                    && window.OwnedWindows.Count == 0, "Startup update check should only advertise a new release");
+                Click("HubUpdates");
+                Check(!Control<TabControl>("Pages").IsEffectivelyEnabled && installs == 0, "Catalog actions and hub update overlap");
+                Answer("Not now");
+                while (!hubUpdates.IsEnabled) await Task.Delay(10, timeout.Token);
+                Check(installs == 0, "Dismissing an offer installed an update");
+                Click("HubUpdates");
+                Answer("Install and restart");
+                while (window.OwnedWindows.All(w => w.Title != "Could not install update")) await Task.Delay(10, timeout.Token);
+                Answer("OK");
+                while (!hubUpdates.IsEnabled) await Task.Delay(10, timeout.Token);
+                Check(installs == 1 && Control<TabControl>("Pages").IsEffectivelyEnabled, "Failed update did not return control to the hub");
+#else
+                Check(!hubUpdates.IsEffectivelyVisible && !typeof(MainWindow).Assembly.GetReferencedAssemblies().Any(a => a.Name == "SimpleUpdate"),
+                    "Store build exposed hub updates or retained the updater assembly reference");
+#endif
                 var catalogs = Control<ListBox>("CatalogList");
                 Check(catalogs.ItemCount == 3 && !Control<Button>("RemoveCatalog").IsEnabled, "Sample or migrated catalogs missing");
                 Control<Button>("RemoveCatalog").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -146,6 +181,7 @@ internal static class DesktopSmoke
                 Check(packages.ItemCount == 2 && packages.Items.Cast<AppPackage>().All(p => p.FileName.StartsWith(os)), "Foreign OS shown in package picker");
                 packages.SelectedItem = packages.Items.Cast<AppPackage>().First(p => p.PlatformWarning != null);
                 Click("Install");
+                Check(!hubUpdates.IsEffectivelyEnabled, "Hub update must not interrupt a package install");
                 Answer("Cancel");
                 await Ready();
                 Check(Control<ListBox>("Library").ItemCount == 0, "Cancel installed a package");

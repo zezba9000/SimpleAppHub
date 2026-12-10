@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'SimpleAppHub' Or '$(MSBuildProjectName)' == 'SimpleAppHub.Tests'">
+    <EnableBuiltInUpdates Condition="'$(EnableBuiltInUpdates)' == ''">true</EnableBuiltInUpdates>
+    <DefineConstants Condition="'$(EnableBuiltInUpdates)' == 'true'">$(DefineConstants);BUILT_IN_UPDATES</DefineConstants>
+  </PropertyGroup>
+</Project>

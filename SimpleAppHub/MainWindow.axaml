@@ -29,7 +29,7 @@
             <Setter Property="Padding" Value="0" />
         </Style>
     </Window.Styles>
-    <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+    <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="10" IsEnabled="{Binding #HubUpdates.IsEnabled}">
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="2,0,2,2">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <Image Width="32" Height="32" Source="/Assets/AppIcon.png" />
@@ -152,9 +152,16 @@
                 </ScrollViewer>
             </TabItem>
         </TabControl>
-        <StackPanel Grid.Row="2" Spacing="2">
-            <TextBlock x:Name="CatalogStatus" IsVisible="False" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-            <TextBlock x:Name="Status" TextWrapping="Wrap" Opacity="0.85" />
-        </StackPanel>
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock x:Name="CatalogStatus" IsVisible="False" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="Status" TextWrapping="Wrap" Opacity="0.85" />
+            </StackPanel>
+            <!-- Do not begin a hub restart during a catalog install, repair or uninstall. -->
+            <Border Grid.Column="1" IsEnabled="{Binding #Pages.IsEnabled}">
+                <Button x:Name="HubUpdates" Content="Check for updates" IsVisible="False"
+                        ToolTip.Tip="Check for a new version of SimpleAppHub itself." />
+            </Border>
+        </Grid>
     </Grid>
 </Window>

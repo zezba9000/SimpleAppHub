@@ -59,6 +59,7 @@ public partial class MainWindow : Window
             if (CatalogList.SelectedItem is CatalogFeed feed) await LoadConfiguredFeedAsync(feed);
         };
         RemoveCatalog.Click += async (_, _) => await RunAsync(RemoveCatalogAsync);
+        RestoreDefaultCatalog.Click += async (_, _) => await RestoreDefaultCatalogAsync();
         AddRoot.Click += async (_, _) => await RunAsync(AddRootAsync);
         RemoveRoot.Click += async (_, _) => await RunAsync(RemoveRootAsync);
         Location.SelectionChanged += async (_, _) =>
@@ -173,6 +174,21 @@ public partial class MainWindow : Window
         return Task.CompletedTask;
     }
 
+    private bool HasDefaultCatalog => _feeds.Any(f => HubSettings.SameCatalog(f.Address, HubSettings.DefaultCatalog));
+
+    private async Task RestoreDefaultCatalogAsync()
+    {
+        if (HasDefaultCatalog) return;
+        var feed = CreateFeed(HubSettings.DefaultCatalog);
+        // Restoring is a settings change: it should succeed even if GitHub is offline.
+        try { SaveCatalogs(_feeds.Append(feed)); }
+        catch (Exception ex) { Status.Text = $"Could not restore the default catalog: {ex.Message}"; return; }
+        _feeds.Add(feed);
+        ShowCatalogs(feed);
+        Status.Text = "Default catalog restored.";
+        await LoadConfiguredFeedAsync(feed);
+    }
+
     private void SaveCatalogs(IEnumerable<CatalogFeed> feeds)
     {
         var next = _settings with { Catalogs = feeds.Where(f => !f.IsSample).Select(f => f.Address.AbsoluteUri).ToArray() };
@@ -184,6 +200,7 @@ public partial class MainWindow : Window
     {
         CatalogList.ItemsSource = _feeds.ToArray();
         CatalogList.SelectedItem = selected;
+        RestoreDefaultCatalog.IsVisible = !HasDefaultCatalog;
         RefreshCatalogApps();
         ShowCatalogStatus();
     }

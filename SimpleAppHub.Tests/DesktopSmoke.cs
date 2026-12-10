@@ -93,6 +93,7 @@ internal static class DesktopSmoke
                 Control<TabControl>("Pages").SelectedIndex = 2;
                 var remote = catalogs.Items.Cast<CatalogFeed>().Single(f => f.Address == HubSettings.DefaultCatalog);
                 catalogs.SelectedItem = remote;
+                Check(!Control<Button>("RestoreDefaultCatalog").IsVisible, "Restore shown for an existing default");
                 Check(requests == 1 && remote.IsLoading && remote.Label.Contains("default") &&
                     Control<TextBox>("CatalogAddress").Text == HubSettings.DefaultCatalog.AbsoluteUri &&
                     Control<Button>("RemoveCatalog").IsEffectivelyEnabled && Control<ListBox>("Apps").ItemCount == 2,
@@ -105,6 +106,7 @@ internal static class DesktopSmoke
                 await ChangeAddress(Path.Combine(temp, "missing-replacement.json"));
                 Check(HubSettings.Load(settings).Catalogs.Contains(remote.Address.AbsoluteUri), "Failed edit removed the default");
                 await ChangeAddress(second);
+                Check(Control<Button>("RestoreDefaultCatalog").IsVisible, "Editing the default address did not offer restore");
                 Check(HubSettings.Load(settings).Catalogs.SequenceEqual([new Uri(first).AbsoluteUri, new Uri(second).AbsoluteUri]),
                     "Default address edit did not preserve the feed list");
                 response = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -205,6 +207,30 @@ internal static class DesktopSmoke
                 await Ready();
                 Check(catalogs.ItemCount == 2 && apps.ItemCount == 2 && HubSettings.Load(settings).Catalogs.Length == 1, "Removed catalog not removed from settings and results");
                 Check(File.Exists(installed.LaunchFile) && Control<ListBox>("Library").ItemCount == 1, "Removing a catalog removed an installed app");
+
+                var restore = Control<Button>("RestoreDefaultCatalog");
+                Check(restore.IsEffectivelyVisible, "Removed default cannot be restored in Settings");
+                response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                Click("RestoreDefaultCatalog");
+                remote = (CatalogFeed)catalogs.SelectedItem!;
+                Check(!restore.IsVisible && remote.Address == HubSettings.DefaultCatalog && remote.IsLoading &&
+                    Control<TabControl>("Pages").IsEnabled, "Restore did not immediately configure and select the default");
+                restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(requests == 4 && HubSettings.Load(settings).Catalogs.SequenceEqual([new Uri(first).AbsoluteUri, remote.Address.AbsoluteUri]),
+                    "Restore duplicated a request, changed other feeds, or was not saved");
+                response.SetResult(HttpStatusCode.ServiceUnavailable);
+                while (remote.IsLoading) await Task.Delay(10, timeout.Token);
+                Check(remote.LoadError != null && !restore.IsVisible && catalogs.ItemCount == 3, "Offline restore lost the configured default");
+                window.Close();
+                response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                response.SetResult(HttpStatusCode.OK);
+                window = NewWindow();
+                window.Show();
+                await Ready();
+                remote = Control<ListBox>("CatalogList").Items.Cast<CatalogFeed>().Single(f => f.Address == HubSettings.DefaultCatalog);
+                while (remote.IsLoading) await Task.Delay(10, timeout.Token);
+                Check(!Control<Button>("RestoreDefaultCatalog").IsVisible && remote.Apps.Count == 1 && requests == 5,
+                    "Restored default did not reload after restart");
                 return true;
             }
             finally

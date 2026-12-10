@@ -4,93 +4,150 @@
         xmlns:s="using:SimpleAppHub.Services"
         x:Class="SimpleAppHub.MainWindow"
         Title="SimpleAppHub" Width="980" Height="710" MinWidth="780" MinHeight="600"
-        WindowStartupLocation="CenterScreen" Icon="/Assets/AppIcon.png">
-    <Grid Margin="24" RowDefinitions="Auto,*,Auto" RowSpacing="16">
-        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
-            <TextBlock Text="SimpleAppHub" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" />
+        WindowStartupLocation="CenterScreen" Icon="/Assets/AppIcon.png"
+        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+    <Window.Styles>
+        <Style Selector="Border.section">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="16" />
+        </Style>
+        <Style Selector="TextBlock.heading">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.secondary">
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="ListBox.sectionList">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+    </Window.Styles>
+    <Grid Margin="20" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10" Margin="2,0,2,2">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <Image Width="32" Height="32" Source="/Assets/AppIcon.png" />
+                <TextBlock Text="SimpleAppHub" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </StackPanel>
             <TextBlock Grid.Column="1" Text="Install location" VerticalAlignment="Center" />
             <ComboBox Grid.Column="2" x:Name="Location" MinWidth="200" MaxWidth="350"/>
         </Grid>
         <TabControl Grid.Row="1" x:Name="Pages">
             <TabItem Header="Catalog">
-                <Grid Margin="0,14,0,0" ColumnDefinitions="180,*" ColumnSpacing="24">
-                    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
-                        <TextBox x:Name="Search" PlaceholderText="Search apps" />
-                        <TextBlock Grid.Row="1" Text="Categories" FontWeight="SemiBold" />
-                        <ListBox Grid.Row="2" x:Name="Categories" />
-                    </Grid>
-                    <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" RowSpacing="10">
-                        <TextBlock x:Name="ResultCount" FontWeight="SemiBold" />
-                        <ListBox Grid.Row="1" x:Name="Apps">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="s:CatalogApp">
-                                    <StackPanel Margin="4" Spacing="2">
-                                        <TextBlock Text="{CompiledBinding App.Name}" FontSize="17" FontWeight="SemiBold" />
-                                        <TextBlock Text="{CompiledBinding App.Publisher}" />
-                                        <TextBlock Text="{CompiledBinding App.Description}" TextWrapping="Wrap" Opacity="0.8" />
-                                        <TextBlock Text="{CompiledBinding Feed.Label}" TextTrimming="CharacterEllipsis" FontSize="12" Opacity="0.7" />
-                                    </StackPanel>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                        <StackPanel Grid.Row="2" Spacing="8">
+                <Grid Margin="0,12,0,0" ColumnDefinitions="186,*" RowDefinitions="*,Auto" ColumnSpacing="12" RowSpacing="12">
+                    <Border Grid.RowSpan="2" Classes="section">
+                        <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10">
+                            <TextBlock Classes="heading" Text="Browse" />
+                            <TextBox Grid.Row="1" x:Name="Search" PlaceholderText="Search apps" />
+                            <TextBlock Grid.Row="2" Text="Categories" FontWeight="SemiBold" Margin="0,8,0,0" />
+                            <ListBox Grid.Row="3" Classes="sectionList" x:Name="Categories" />
+                        </Grid>
+                    </Border>
+                    <Border Grid.Column="1" Classes="section">
+                        <Grid RowDefinitions="Auto,*" RowSpacing="10">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <TextBlock Text="Catalog results" Classes="heading" />
+                                <TextBlock Grid.Column="1" x:Name="ResultCount" Classes="secondary" VerticalAlignment="Center" />
+                            </Grid>
+                            <ListBox Grid.Row="1" x:Name="Apps" Classes="sectionList">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="s:CatalogApp">
+                                        <StackPanel Margin="4,5" Spacing="2">
+                                            <TextBlock Text="{CompiledBinding App.Name}" FontSize="17" FontWeight="SemiBold" />
+                                            <TextBlock Text="{CompiledBinding App.Publisher}" Classes="secondary" />
+                                            <TextBlock Text="{CompiledBinding App.Description}" TextWrapping="Wrap" Margin="0,3" />
+                                            <TextBlock Text="{CompiledBinding Feed.Label}" TextTrimming="CharacterEllipsis" FontSize="12" Classes="secondary" MaxLines="1" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </Border>
+                    <Border Grid.Column="1" Grid.Row="1" Classes="section">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="Package options" Classes="heading" />
                             <Grid ColumnDefinitions="Auto,*,1.5*" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="4">
                                 <TextBlock Text="Channel" /><TextBlock Grid.Column="1" Text="Version" /><TextBlock Grid.Column="2" Text="Package" />
                                 <ComboBox Grid.Row="1" x:Name="Channels" />
                                 <ComboBox Grid.Row="1" Grid.Column="1" x:Name="Versions" HorizontalAlignment="Stretch" DisplayMemberBinding="{ReflectionBinding Version}" />
                                 <ComboBox Grid.Row="1" Grid.Column="2" x:Name="Packages" HorizontalAlignment="Stretch" DisplayMemberBinding="{ReflectionBinding FileName}" />
                             </Grid>
-                            <TextBlock x:Name="PackageNote" TextWrapping="Wrap" />
+                            <TextBlock x:Name="PackageNote" Classes="secondary" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button x:Name="Install" Content="Install version" />
                                 <Button x:Name="Update" Content="Update to latest" />
                                 <Button x:Name="Repair" Content="Repair version" />
                             </StackPanel>
                         </StackPanel>
-                    </Grid>
+                    </Border>
                 </Grid>
             </TabItem>
             <TabItem Header="Installed">
-                <Grid Margin="0,14,0,0" RowDefinitions="Auto,*,Auto" RowSpacing="12">
-                    <TextBlock x:Name="InstalledCount" FontWeight="SemiBold" />
-                    <ListBox Grid.Row="1" x:Name="Library">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="p:InstalledApp">
-                                <StackPanel Orientation="Horizontal" Spacing="12">
-                                    <TextBlock Text="{CompiledBinding Name}" FontWeight="SemiBold" />
-                                    <TextBlock Text="{CompiledBinding Version}" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
-                        <Button x:Name="Launch" Content="Launch" />
-                        <Button x:Name="Uninstall" Content="Uninstall version" />
-                    </StackPanel>
-                </Grid>
+                <Border Classes="section" Margin="0,12,0,0">
+                    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock Classes="heading" Text="Installed apps" />
+                            <TextBlock Grid.Column="1" x:Name="InstalledCount" Classes="secondary" VerticalAlignment="Center" />
+                        </Grid>
+                        <ListBox Grid.Row="1" x:Name="Library" Classes="sectionList">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="p:InstalledApp">
+                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                        <TextBlock Text="{CompiledBinding Name}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{CompiledBinding Version}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Padding="0,12,0,0">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button x:Name="Launch" Content="Launch" />
+                                <Button x:Name="Uninstall" Content="Uninstall version" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Border>
             </TabItem>
             <TabItem Header="Settings">
-                <ScrollViewer>
-                    <StackPanel Margin="0,14,0,0" Spacing="10" MaxWidth="720" HorizontalAlignment="Left">
-                        <TextBlock Text="Catalog sources" FontSize="18" FontWeight="SemiBold" />
-                        <TextBlock Text="The bundled sample is always included. Select another source to change its address or remove it." TextWrapping="Wrap" />
-                        <ListBox x:Name="CatalogList" MaxHeight="145" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="ReloadCatalog" Content="Reload selected" />
-                            <Button x:Name="RemoveCatalog" Content="Remove selected" />
-                        </StackPanel>
-                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                            <TextBox x:Name="CatalogAddress" PlaceholderText="JSON catalog URL or absolute file path" />
-                            <Button Grid.Column="1" x:Name="AddCatalog" Content="Add catalog" />
-                            <Button Grid.Column="2" x:Name="EditCatalog" Content="Save address" />
-                        </Grid>
-                        <TextBlock Margin="0,16,0,0" Text="Install locations" FontSize="18" FontWeight="SemiBold" />
-                        <TextBlock Text="The location selected above is used for installation and the Installed tab. Removing a location from this list leaves its files on disk." TextWrapping="Wrap" />
-                        <TextBox x:Name="NewRoot" PlaceholderText="Absolute folder path" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="AddRoot" Content="Add and select" />
-                            <Button x:Name="RemoveRoot" Content="Remove selected location" />
-                        </StackPanel>
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,12,0,0" Spacing="12">
+                        <Border Classes="section">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                    <TextBlock Text="Catalog sources" Classes="heading" />
+                                    <Button Grid.Column="1" x:Name="RestoreDefaultCatalog" Content="Restore default catalog" IsVisible="False"
+                                            ToolTip.Tip="Add SimpleAppHub.Catalogs back to your sources." />
+                                </Grid>
+                                <TextBlock Text="The bundled sample is always included. Select another source to change its address or remove it." Classes="secondary" />
+                                <ListBox x:Name="CatalogList" MaxHeight="145" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="ReloadCatalog" Content="Reload selected" />
+                                    <Button x:Name="RemoveCatalog" Content="Remove selected" />
+                                </StackPanel>
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                    <TextBox x:Name="CatalogAddress" PlaceholderText="JSON catalog URL or absolute file path" />
+                                    <Button Grid.Column="1" x:Name="AddCatalog" Content="Add catalog" />
+                                    <Button Grid.Column="2" x:Name="EditCatalog" Content="Save address" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <Border Classes="section">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Install locations" Classes="heading" />
+                                <TextBlock Text="The location selected above is used for installs and the Installed tab. Removing a location leaves its files on disk." Classes="secondary" />
+                                <TextBox x:Name="NewRoot" PlaceholderText="Absolute folder path" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button x:Name="AddRoot" Content="Add and select" />
+                                    <Button x:Name="RemoveRoot" Content="Remove selected location" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

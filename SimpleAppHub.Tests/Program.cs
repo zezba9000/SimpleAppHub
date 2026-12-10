@@ -23,6 +23,7 @@ internal static class Program
         (string Name, Func<Task> Run)[] scenarios =
         [
             ("Catalog, release order, package download and platform warnings", CatalogAsync),
+            ("Persistent HTTP catalog cache, freshness, revalidation and fallback", CatalogCacheTests.RunAsync),
             ("Host OS families, aliases and releases without host builds", CatalogHostFamilyAsync),
             ("Portable install, side-by-side update, repair, rediscovery and uninstall", LifecycleAsync),
             ("Invalid install, update and repair roll back; a corrected package succeeds", RollbackAsync),

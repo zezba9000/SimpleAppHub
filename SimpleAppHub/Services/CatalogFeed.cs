@@ -30,11 +30,11 @@ internal sealed class CatalogFeed(Uri address, Func<IAppSourcePlugin> createSour
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(address.IsFile && OperatingSystem.IsWindows()
             ? address.LocalPath.ToUpperInvariant() : address.AbsoluteUri)));
 
-    public async Task ReloadAsync()
+    public async Task ReloadAsync(bool revalidate = false)
     {
-        using var timeout = Address.IsFile ? null : new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var apps = await Source.GetCatalogAsync(timeout?.Token ?? default);
+        var apps = revalidate ? await Source.RefreshCatalogAsync() : await Source.GetCatalogAsync();
         Apps = apps.Select(app => new CatalogApp(app, this)).ToArray();
+        LoadError = Source.LastCacheWarning is { } warning ? $"{Label}: {warning}" : null;
     }
 
     public override string ToString() => IsSample ? "Bundled sample (built-in)" : Label;

@@ -28,6 +28,10 @@ public interface IPlugin
 public interface IAppSourcePlugin : IPlugin
 {
     Task<IReadOnlyList<AppInfo>> GetCatalogAsync(CancellationToken cancellationToken = default);
+    /// <summary>User-requested reload. Cached sources should check with their origin even if the cached data is fresh.</summary>
+    Task<IReadOnlyList<AppInfo>> RefreshCatalogAsync(CancellationToken cancellationToken = default) => GetCatalogAsync(cancellationToken);
+    /// <summary>Set when the last successful catalog load used a cached copy after a refresh failed.</summary>
+    string? LastCacheWarning => null;
     /// <summary>Returns releases in catalog order, newest first.</summary>
     Task<IReadOnlyList<AppVersion>> GetVersionsAsync(AppInfo app, CancellationToken cancellationToken = default);
     /// <summary>The caller owns the returned stream.</summary>

@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using SimpleAppHub;
 using SimpleAppHub.Plugin;
@@ -32,14 +33,23 @@ internal static class DesktopSmoke
             // A real settings file from the single-catalog version.
             File.WriteAllText(settings, JsonSerializer.Serialize(new { Catalog = first, Roots = new[] { root }, ActiveRoot = root }));
             int requests = 0;
+            bool cacheable = false;
+            bool conditionalReload = false;
             var response = new TaskCompletionSource<HttpStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
             async Task<HttpResponseMessage> Respond(HttpRequestMessage request, CancellationToken token)
             {
                 if (request.RequestUri != HubSettings.DefaultCatalog)
                     throw new InvalidOperationException($"Unexpected request: {request.RequestUri}");
                 Interlocked.Increment(ref requests);
-                return new HttpResponseMessage(await response.Task.WaitAsync(token))
-                    { Content = new StringContent(File.ReadAllText(second)) };
+                var status = await response.Task.WaitAsync(token);
+                var result = new HttpResponseMessage(status);
+                if (status == HttpStatusCode.NotModified)
+                    conditionalReload = request.Headers.IfNoneMatch.Any(t => t.Tag == "\"catalog-1\"") && request.Headers.CacheControl?.NoCache == true;
+                else result.Content = new StringContent(File.ReadAllText(second));
+                result.Headers.CacheControl = cacheable ? new CacheControlHeaderValue { MaxAge = TimeSpan.FromHours(1) }
+                    : new CacheControlHeaderValue { NoStore = true };
+                result.Headers.ETag = new EntityTagHeaderValue("\"catalog-1\"");
+                return result;
             }
             MainWindow NewWindow() => new(settings, new RemoteHandler(Respond));
             var window = NewWindow();
@@ -222,6 +232,7 @@ internal static class DesktopSmoke
                 while (remote.IsLoading) await Task.Delay(10, timeout.Token);
                 Check(remote.LoadError != null && !restore.IsVisible && catalogs.ItemCount == 3, "Offline restore lost the configured default");
                 window.Close();
+                cacheable = true;
                 response = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 response.SetResult(HttpStatusCode.OK);
                 window = NewWindow();
@@ -231,6 +242,28 @@ internal static class DesktopSmoke
                 while (remote.IsLoading) await Task.Delay(10, timeout.Token);
                 Check(!Control<Button>("RestoreDefaultCatalog").IsVisible && remote.Apps.Count == 1 && requests == 5,
                     "Restored default did not reload after restart");
+                window.Close();
+                window = NewWindow();
+                window.Show();
+                await Ready();
+                Control<TabControl>("Pages").SelectedIndex = 2;
+                catalogs = Control<ListBox>("CatalogList");
+                remote = catalogs.Items.Cast<CatalogFeed>().Single(f => f.Address == HubSettings.DefaultCatalog);
+                while (remote.IsLoading) await Task.Delay(10, timeout.Token);
+                Check(remote.Apps.Count == 1 && requests == 5, "Fresh disk cache was not reused after restart");
+                catalogs.SelectedItem = remote;
+                response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                response.SetResult(HttpStatusCode.NotModified);
+                Click("ReloadCatalog");
+                while (remote.IsLoading) await Task.Delay(10, timeout.Token);
+                Check(conditionalReload && requests == 6 && remote.LoadError == null && remote.Apps.Count == 1,
+                    "Reload selected did not revalidate the cached catalog");
+                response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                response.SetResult(HttpStatusCode.ServiceUnavailable);
+                Click("ReloadCatalog");
+                while (remote.IsLoading) await Task.Delay(10, timeout.Token);
+                Check(remote.Apps.Count == 1 && Control<TextBlock>("CatalogStatus").Text?.Contains("cache", StringComparison.OrdinalIgnoreCase) == true,
+                    "The app did not identify the cached results when the server was unavailable");
                 return true;
             }
             finally

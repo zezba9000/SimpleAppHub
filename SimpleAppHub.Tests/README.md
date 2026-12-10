@@ -11,6 +11,7 @@ After building the solution in Debug, `dotnet run --project SimpleAppHub.Tests -
 The runner references the desktop app and uses Avalonia's headless backend for the window checks. Once packages are restored, all scenarios run offline. They use isolated temporary locations and settings; the HTTP source checks serve fixture bytes through an in-process handler.
 
 - Catalog fields, release order and channels, relative download URLs, exact download bytes, OS-family filtering, and nonblocking architecture/version mismatches.
+- Private HTTP catalog caching across restarts: fresh reads without a request, conditional reloads, changed content, cache directives, and offline/error recovery.
 - Portable installation, side-by-side update, recovery of a missing launch file, discovery in a separate process, and individual version removal.
 - Rejection of missing metadata, corrupt ZIPs, and a missing launch target; preservation of the old version and successful retries with corrected packages.
 - Preservation of unrelated files, including an unmanaged directory that collides with an install destination.

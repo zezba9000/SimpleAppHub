@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using SimpleAppHub.Plugin;
 
@@ -9,19 +10,32 @@ public class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSourcePlug
 
     private readonly HttpClient _client = client ?? throw new ArgumentNullException(nameof(client));
     private readonly Uri _catalogUri = ValidateCatalogUri(catalogUri);
+    private readonly CatalogHttpCache? _cache;
     private readonly SemaphoreSlim _refresh = new(1, 1);
     private volatile Snapshot? _snapshot;
+    private static readonly JsonDocumentOptions JsonOptions = new() { AllowDuplicateProperties = false };
+
+    /// <summary>Enables the per-user catalog cache for a public feed. Pass the transport's cookie jar if cookies are enabled.</summary>
+    public CodeReposSource(HttpClient client, Uri catalogUri, string cacheDirectory, TimeProvider? clock = null,
+        CookieContainer? cookies = null) : this(client, catalogUri)
+    {
+        if (!_catalogUri.IsFile) _cache = new CatalogHttpCache(cacheDirectory, clock ?? TimeProvider.System, cookies);
+    }
 
     public string Id => "coderepos";
     public string Name => "Code Repos";
+    public string? LastCacheWarning { get; private set; }
 
     public async Task<IReadOnlyList<AppInfo>> GetCatalogAsync(CancellationToken cancellationToken = default)
-        => (await LoadAsync(refresh: true, cancellationToken).ConfigureAwait(false)).Apps;
+        => (await LoadAsync(useSnapshot: false, revalidate: false, cancellationToken).ConfigureAwait(false)).Apps;
+
+    public async Task<IReadOnlyList<AppInfo>> RefreshCatalogAsync(CancellationToken cancellationToken = default)
+        => (await LoadAsync(useSnapshot: false, revalidate: true, cancellationToken).ConfigureAwait(false)).Apps;
 
     public async Task<IReadOnlyList<AppVersion>> GetVersionsAsync(AppInfo app, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(app);
-        var snapshot = await LoadAsync(refresh: false, cancellationToken).ConfigureAwait(false);
+        var snapshot = await LoadAsync(useSnapshot: true, revalidate: false, cancellationToken).ConfigureAwait(false);
         return snapshot.Versions.TryGetValue(app.Id, out var versions)
             ? versions
             : throw new KeyNotFoundException($"App '{app.Id}' is not in this catalog.");
@@ -48,24 +62,36 @@ public class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSourcePlug
         return Task.FromResult<Stream>(File.OpenRead(path));
     }
 
-    private async Task<Snapshot> LoadAsync(bool refresh, CancellationToken token)
+    private async Task<Snapshot> LoadAsync(bool useSnapshot, bool revalidate, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!refresh && _snapshot is { } cached)
+        if (useSnapshot && _snapshot is { } cached)
             return cached;
 
         await _refresh.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            if (!refresh && _snapshot is { } loaded)
+            if (useSnapshot && _snapshot is { } loaded)
                 return loaded;
-            await using var stream = _catalogUri.IsFile
-                ? (Stream)File.OpenRead(_catalogUri.LocalPath)
-                : await _client.GetStreamAsync(_catalogUri, token).ConfigureAwait(false);
-            var options = new JsonDocumentOptions { AllowDuplicateProperties = false };
-            using var json = await JsonDocument.ParseAsync(stream, options, token).ConfigureAwait(false);
-            var snapshot = ParseCatalog(json.RootElement, token);
+            Snapshot snapshot;
+            string? warning = null;
+            if (_cache != null)
+            {
+                (snapshot, warning) = await _cache.ReadAsync(_client, _catalogUri, revalidate, bytes =>
+                {
+                    using var json = JsonDocument.Parse(bytes, JsonOptions);
+                    return ParseCatalog(json.RootElement, token);
+                }, token).ConfigureAwait(false);
+            }
+            else
+            {
+                await using var stream = _catalogUri.IsFile ? (Stream)File.OpenRead(_catalogUri.LocalPath)
+                    : await _client.GetStreamAsync(_catalogUri, token).ConfigureAwait(false);
+                using var json = await JsonDocument.ParseAsync(stream, JsonOptions, token).ConfigureAwait(false);
+                snapshot = ParseCatalog(json.RootElement, token);
+            }
             token.ThrowIfCancellationRequested();
+            LastCacheWarning = warning;
             _snapshot = snapshot;
             return snapshot;
         }

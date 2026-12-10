@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http;
 using Avalonia;
 using Avalonia.Controls;
@@ -12,8 +13,10 @@ namespace SimpleAppHub;
 public partial class MainWindow : Window
 {
     private readonly HttpClient _client;
+    private readonly CookieContainer? _cookies;
     private readonly IAppInstaller _installer = new AppInstaller();
     private readonly string _settingsFile;
+    private readonly string _catalogCacheDirectory;
     private HubSettings _settings = HubSettings.Defaults();
     private readonly List<CatalogFeed> _feeds = [];
     private IReadOnlyList<AppVersion> _versions = [];
@@ -21,12 +24,15 @@ public partial class MainWindow : Window
     private bool _changingLocations;
     private bool _refreshingResults;
 
-    public MainWindow() : this(HubSettings.DefaultFile, new HttpClientHandler()) { }
+    public MainWindow() : this(HubSettings.DefaultFile, new HttpClientHandler(),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SimpleAppHub", "Cache", "Catalogs")) { }
 
-    internal MainWindow(string settingsFile, HttpMessageHandler handler)
+    internal MainWindow(string settingsFile, HttpMessageHandler handler, string? cacheDirectory = null)
     {
         _settingsFile = settingsFile;
+        _catalogCacheDirectory = cacheDirectory ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsFile))!, "catalog-cache");
         _client = new HttpClient(handler);
+        _cookies = handler is HttpClientHandler { UseCookies: true } http ? http.CookieContainer : null;
         InitializeComponent();
         Channels.ItemsSource = Enum.GetValues<ReleaseChannel>();
         Channels.SelectedItem = ReleaseChannel.Release;
@@ -56,7 +62,7 @@ public partial class MainWindow : Window
         };
         ReloadCatalog.Click += async (_, _) =>
         {
-            if (CatalogList.SelectedItem is CatalogFeed feed) await LoadConfiguredFeedAsync(feed);
+            if (CatalogList.SelectedItem is CatalogFeed feed) await LoadConfiguredFeedAsync(feed, revalidate: true);
         };
         RemoveCatalog.Click += async (_, _) => await RunAsync(RemoveCatalogAsync);
         RestoreDefaultCatalog.Click += async (_, _) => await RestoreDefaultCatalogAsync();
@@ -85,12 +91,12 @@ public partial class MainWindow : Window
         {
             // Select the bundled sample first, regardless of which custom file reads fastest.
             await LoadConfiguredFeedAsync(_feeds[0]);
-            await Task.WhenAll(_feeds.Skip(1).Where(f => f.Address.IsFile).Select(LoadConfiguredFeedAsync)
+            await Task.WhenAll(_feeds.Skip(1).Where(f => f.Address.IsFile).Select(f => LoadConfiguredFeedAsync(f))
                 .Append(RefreshInstalledAsync()));
         });
         Status.Text = string.Join("  ", new[] { settingsError, Status.Text }.Where(s => !string.IsNullOrEmpty(s)));
         // Remote loading continues with the local catalogs, library and Settings already usable.
-        await Task.WhenAll(_feeds.Where(f => !f.Address.IsFile).ToArray().Select(LoadConfiguredFeedAsync));
+        await Task.WhenAll(_feeds.Where(f => !f.Address.IsFile).ToArray().Select(f => LoadConfiguredFeedAsync(f)));
     }
 
     private async Task RunAsync(Func<Task> action)
@@ -105,9 +111,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private CatalogFeed CreateFeed(Uri address) => new(address, () => new CodeReposSource(_client, address));
+    private CatalogFeed CreateFeed(Uri address) => new(address, () => new CodeReposSource(_client, address, _catalogCacheDirectory, cookies: _cookies));
 
-    private async Task LoadConfiguredFeedAsync(CatalogFeed feed)
+    private async Task LoadConfiguredFeedAsync(CatalogFeed feed, bool revalidate = false)
     {
         if (feed.IsLoading) return;
         feed.IsLoading = true;
@@ -115,7 +121,7 @@ public partial class MainWindow : Window
         ShowCatalogStatus();
         try
         {
-            await feed.ReloadAsync();
+            await feed.ReloadAsync(revalidate);
             if (_feeds.Contains(feed)) RefreshCatalogApps();
         }
         catch (Exception ex) { feed.LoadError = $"Could not load {feed.Label}: {ex.Message}"; }

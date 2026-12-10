@@ -20,7 +20,7 @@ internal static class KritaPageTests
             var temp = Directory.CreateTempSubdirectory("Hub-Krita-UI-");
             string settings = Path.Combine(temp.FullName, "settings.json"), root = Path.Combine(temp.FullName, "apps");
             new HubSettings([], [root], root, true) { BlenderEnabled = false, CodeReposEnabled = false }.Save(settings);
-            MainWindow NewWindow() => new(settings, new Kde());
+            MainWindow NewWindow() => TestHost.Window(settings, new Kde());
             var window = NewWindow();
             T Get<T>(string name) where T : Control => window.FindControl<T>(name)!;
             async Task Until(Func<bool> done) { while (!done()) await Task.Delay(10, timeout.Token); }

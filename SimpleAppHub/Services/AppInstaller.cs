@@ -17,11 +17,20 @@ public sealed class AppInstaller : IAppInstaller
     // Missing TrackedChannel denotes a pinned installation, even in a folder literally named "latest".
     private sealed record Ownership(string AppId, string Name, string Version, string Launch, string? CatalogKey = null,
         bool SkipPackageHooks = false, ReleaseChannel? TrackedChannel = null, string? PackageKey = null,
-        string? SourceId = null, string? PackageFileName = null, bool UniquePackageKey = false);
+        string? SourceId = null, string? PackageFileName = null, bool UniquePackageKey = false,
+        MenuStatus? Menu = null);
+    // Null on pre-menu installation records. Do not infer ownership of a user's menu entry from its name.
+    private enum MenuStatus { None, Created, NoLauncher }
     private enum Change { Install, Repair, UpdateLatest }
     private static readonly SemaphoreSlim Changes = new(1, 1);
+    private readonly AppMenuShortcuts _menu;
 
-    public IReadOnlyList<InstalledApp> ListInstalled(string root)
+    public AppInstaller() : this(AppMenuShortcuts.ForCurrentUser()) { }
+    internal AppInstaller(AppMenuShortcuts menu) => _menu = menu;
+
+    public IReadOnlyList<InstalledApp> ListInstalled(string root) => ScanInstalled(root);
+
+    private static IReadOnlyList<InstalledApp> ScanInstalled(string root, bool legacyMenusOnly = false)
     {
         root = NormalizeRoot(root);
         RejectLinks(root);
@@ -38,7 +47,7 @@ public sealed class AppInstaller : IAppInstaller
                     try
                     {
                         var owner = ReadOwner(dir, name, Component(Path.GetFileName(dir)));
-                        result.Add(Describe(root, dir, owner));
+                        if (!legacyMenusOnly || !owner.Menu.HasValue) result.Add(Describe(root, dir, owner));
                     }
                     catch (Exception ex) when (Unreadable(ex)) { }
                 }
@@ -57,16 +66,55 @@ public sealed class AppInstaller : IAppInstaller
     public async Task RepairAsync(InstallRequest request, IAppSourcePlugin source, CancellationToken cancellationToken = default) =>
         await PutAsync(request, source, Change.Repair, cancellationToken);
 
-    private static async Task<InstalledApp> PutAsync(InstallRequest request, IAppSourcePlugin source, Change change, CancellationToken token)
+    // Older versions have a validated launch record but no menu state. Upgrade known sources
+    // locally, without fetching a catalog, rerunning hooks or guessing the owner of an old pin.
+    internal async Task RegisterExistingMenusAsync(string root, IReadOnlyDictionary<string, AppMenuPolicy> policies, CancellationToken token)
+    {
+        if (!_menu.Enabled) return;
+        foreach (var app in ScanInstalled(root, legacyMenusOnly: true))
+        {
+            token.ThrowIfCancellationRequested();
+            if (app.CatalogKey == null || !policies.TryGetValue(app.CatalogKey, out var policy) || policy == AppMenuPolicy.None) continue;
+            var dir = Path.Combine(app.Root, app.Name, app.FolderName);
+            await Changes.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                var owner = ReadOwner(dir, app.Name, app.FolderName);
+                if (owner.Menu.HasValue || owner.CatalogKey != app.CatalogKey || owner.AppId != app.AppId) continue;
+                var relative = (policy == AppMenuPolicy.ManifestOrCatalog ? ValidManifestTarget(dir) : null)
+                    ?? RelativePath(owner.Launch);
+                var target = RequireLaunchFile(dir, relative);
+                var temp = Path.Combine(dir, ReservedPrefix + Guid.NewGuid().ToString("N") + ".tmp");
+                try
+                {
+                    using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        JsonSerializer.Serialize(file, owner with { Launch = relative, Menu = MenuStatus.Created });
+                    _menu.Write(app, target);
+                    File.Move(temp, Path.Combine(dir, Marker), overwrite: true);
+                }
+                finally { File.Delete(temp); }
+            }
+            catch (Exception ex) when (Unreadable(ex) || ex is System.Runtime.InteropServices.COMException)
+            {
+                // A read-only slot, missing launcher or locked shortcut must not hide the rest of the library.
+                Trace.TraceWarning($"Could not register the menu item for '{dir}': {ex.Message}");
+            }
+            finally { Changes.Release(); }
+        }
+    }
+
+    private async Task<InstalledApp> PutAsync(InstallRequest request, IAppSourcePlugin source, Change change, CancellationToken token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.App.Id);
+        var policy = source.MenuPolicy;
         var format = request.Package.ArchiveFormat;
         var path = request.Package.PortableLaunchPath;
         var portableLaunch = format switch
         {
             PortableArchiveFormat.Zip => path == null ? null : RelativePath(path),
             PortableArchiveFormat.TarXz => RelativePath(path ?? throw new InvalidDataException("A portable tar.xz package needs an explicit launch path.")),
-            PortableArchiveFormat.TarGz => RelativePath(path ?? throw new InvalidDataException("A portable tar.gz package needs an explicit launch path.")),
+            PortableArchiveFormat.TarGz when path == null && policy == AppMenuPolicy.ManifestOrCatalog => null,
+            PortableArchiveFormat.TarGz => RelativePath(path ?? throw new InvalidDataException("A portable tar.gz package needs a launch path.")),
             PortableArchiveFormat.AppImage => AppImageFileName(path),
             _ => throw new InvalidDataException($"Unsupported package format: {format}.")
         };
@@ -107,10 +155,25 @@ public sealed class AppInstaller : IAppInstaller
                 }
                 // Catalog launch paths refer to the unmodified archive. Move just the
                 // payload into the live slot, recording the launch path relative to that slot.
-                var archiveLaunch = portableLaunch == null ? null : RequireLaunchFile(stage, portableLaunch);
+                var archive = stage;
                 stage = PayloadRoot(stage, token);
-                if (archiveLaunch != null) portableLaunch = RelativePath(Path.GetRelativePath(stage, archiveLaunch));
-                else _ = ReadLaunch(stage); // Metadata and hooks are relative to the payload root.
+                string? relative = null;
+                bool useHooks;
+                if (portableLaunch != null || format != PortableArchiveFormat.Zip)
+                {
+                    // A mapped upstream package stays hook-free even when it supplies a preferred launcher.
+                    useHooks = false;
+                    relative = policy == AppMenuPolicy.ManifestOrCatalog ? ValidManifestTarget(stage) : null;
+                    if (relative == null && portableLaunch != null)
+                        relative = RelativePath(Path.GetRelativePath(stage, RequireLaunchFile(archive, portableLaunch)));
+                }
+                else
+                {
+                    // No declaration is a files-only CodeRepos package, not permission to guess an exe or run hooks.
+                    // With a supplied manifest, the install/repair hook may legitimately create its launch file.
+                    var declared = policy == AppMenuPolicy.ManifestOrCatalog ? ReadOptionalLaunch(stage) : ReadLaunch(stage);
+                    useHooks = declared != null;
+                }
                 token.ThrowIfCancellationRequested();
                 if (CheckDestination() != previous)
                     throw new IOException($"The installation at '{dir}' changed during the download.");
@@ -125,18 +188,26 @@ public sealed class AppInstaller : IAppInstaller
                 {
                     Directory.Move(stage, dir);
                     placed = true;
-                    if (portableLaunch == null && (change != Change.Repair || !await RunScriptAsync(dir, "repair", token)))
-                        await RunScriptAsync(dir, "install", token);
-                    var relative = portableLaunch ?? ReadLaunch(dir);
-                    RequireLaunchFile(dir, relative);
-                    var owner = new Ownership(request.App.Id, request.App.Name, version, relative, request.CatalogKey, portableLaunch != null,
+                    if (useHooks)
+                    {
+                        if (change != Change.Repair || !await RunScriptAsync(dir, "repair", token))
+                            await RunScriptAsync(dir, "install", token);
+                        relative = ReadLaunch(dir);
+                    }
+                    var target = relative == null ? null : RequireLaunchFile(dir, relative);
+                    var menuStatus = target == null ? MenuStatus.NoLauncher :
+                        _menu.Enabled && policy is AppMenuPolicy.ManifestOrCatalog or AppMenuPolicy.InstalledLauncher ? MenuStatus.Created : MenuStatus.None;
+                    var owner = new Ownership(request.App.Id, request.App.Name, version, relative ?? "", request.CatalogKey, !useHooks,
                         channel, request.TrackLatest ? request.Package.UpdateKey : null, request.TrackLatest ? source.Id : null,
-                        uniqueFileName, sameTarget.Length == 1);
+                        uniqueFileName, sameTarget.Length == 1, menuStatus);
                     var installed = Describe(root, dir, owner);
                     token.ThrowIfCancellationRequested();
-                    // The marker is the commit point; archives aren't allowed to supply it.
+                    // Finish the marker before publishing any shortcut. A failed atomic menu write leaves
+                    // the old shortcut intact and the directory swap can still be rolled back.
                     using (var file = new FileStream(Path.Combine(dir, Marker), FileMode.CreateNew, FileAccess.Write, FileShare.None))
                         JsonSerializer.Serialize(file, owner);
+                    if (menuStatus == MenuStatus.Created) _menu.Write(installed, target!);
+                    else if (previous is { Menu: MenuStatus.Created or null }) _menu.Remove(installed);
                     restoreBackup = false;
                     return installed;
                 }
@@ -206,12 +277,37 @@ public sealed class AppInstaller : IAppInstaller
             cancellationToken.ThrowIfCancellationRequested();
             if (!owner.SkipPackageHooks) await RunScriptAsync(dir, "uninstall", cancellationToken);
             RejectLinks(dir);
-            if (Attributes(dir) == null) return; // A scripted uninstaller can remove itself.
+            if (Attributes(dir) == null) // A scripted uninstaller can remove itself.
+            {
+                if (owner.Menu is MenuStatus.Created or null) _menu.Remove(app);
+                return;
+            }
             var trash = NewWorkPath(parent);
             Directory.Move(dir, trash);
+            try { if (owner.Menu is MenuStatus.Created or null) _menu.Remove(app); }
+            catch
+            {
+                Directory.Move(trash, dir);
+                throw;
+            }
             CleanWork(trash);
         }
         finally { Changes.Release(); }
+    }
+
+    private static string? ValidManifestTarget(string dir)
+    {
+        try
+        {
+            var relative = ReadOptionalLaunch(dir);
+            if (relative != null) RequireLaunchFile(dir, relative);
+            return relative;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
+        {
+            Trace.TraceWarning($"Ignoring unusable optional manifest in '{dir}': {ex.Message}");
+            return null;
+        }
     }
 
     private static string NormalizeRoot(string root)
@@ -265,7 +361,8 @@ public sealed class AppInstaller : IAppInstaller
         var owner = JsonSerializer.Deserialize<Ownership>(file);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (owner == null || !string.Equals(owner.Name, name, comparison) ||
-            string.IsNullOrWhiteSpace(owner.AppId) || string.IsNullOrWhiteSpace(owner.Launch) ||
+            string.IsNullOrWhiteSpace(owner.AppId) || (string.IsNullOrWhiteSpace(owner.Launch) &&
+                !(owner.Launch == "" && owner.SkipPackageHooks && owner.Menu == MenuStatus.NoLauncher)) ||
             (owner.TrackedChannel is { } c && !Enum.IsDefined(c)))
             throw new InvalidDataException($"Invalid installation marker: '{path}'.");
         var version = Component(owner.Version);
@@ -277,13 +374,21 @@ public sealed class AppInstaller : IAppInstaller
 
     private static InstalledApp Describe(string root, string dir, Ownership owner)
     {
-        var launch = Path.Combine(dir, RelativePath(owner.Launch));
-        RejectLinks(launch); // A missing executable is still an installed app that can be repaired.
+        var launch = owner.Launch == "" ? "" : Path.Combine(dir, RelativePath(owner.Launch));
+        if (launch != "") RejectLinks(launch); // A missing executable is still an installed app that can be repaired.
         return new InstalledApp(owner.AppId, owner.Name, owner.Version, root, launch)
         {
             CatalogKey = owner.CatalogKey, TrackedChannel = owner.TrackedChannel, PackageKey = owner.PackageKey,
-            PackageFileName = owner.PackageFileName, UniquePackageKey = owner.UniquePackageKey
+            PackageFileName = owner.PackageFileName, UniquePackageKey = owner.UniquePackageKey,
+            MenuWarning = MenuWarning(owner.Menu)
         };
+    }
+
+    private static string? MenuWarning(MenuStatus? status)
+    {
+        if (status != MenuStatus.NoLauncher) return null;
+        var item = OperatingSystem.IsWindows() ? "Start menu item" : "applications menu item";
+        return $"No launch target was found in the package manifest (metadata.xml) or the catalog. No {item} was created.";
     }
 
     private static async Task<bool> RunScriptAsync(string dir, string action, CancellationToken token)

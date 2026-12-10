@@ -8,6 +8,17 @@ public sealed record AppVersion(string Version, ReleaseChannel Channel, IReadOnl
 
 public enum PortableArchiveFormat { Zip, TarXz, AppImage, TarGz }
 
+/// <summary>How a source opts into per-user applications menu entries and selects their launch target.</summary>
+public enum AppMenuPolicy
+{
+    None,
+    /// <summary>For both in-app launch and menu entries, prefer the payload's valid metadata.xml launch target;
+    /// otherwise use the exact portable launch path declared by the source. Never guess a target.</summary>
+    ManifestOrCatalog,
+    /// <summary>Use the installation's validated launch target, including for upstream portable packages.</summary>
+    InstalledLauncher
+}
+
 public sealed record AppPackage(string FileName, Uri DownloadUri, string? PlatformWarning)
 {
     /// <summary>Optional explicit package target, e.g. "Windows x64", when the filename does not identify it.</summary>
@@ -15,7 +26,8 @@ public sealed record AppPackage(string FileName, Uri DownloadUri, string? Platfo
     /// <summary>Optional stable identity for the same package target across releases of an app.</summary>
     public string? UpdateKey { get; init; }
     public string DisplayName => TargetLabel == null ? FileName : $"{TargetLabel} — {FileName}";
-    /// <summary>For upstream portable packages: launch this archive-relative file (including wrappers) instead of reading metadata.xml or running hooks.
+    /// <summary>For upstream portable packages: the source's archive-relative launch path (including wrappers).
+    /// Mapped portable packages never run hooks, even when a manifest supplies a preferred launcher.
     /// For an AppImage, this is the single .AppImage filename under which the download is installed.</summary>
     public string? PortableLaunchPath { get; init; }
     public PortableArchiveFormat ArchiveFormat { get; init; } = PortableArchiveFormat.Zip;
@@ -28,10 +40,13 @@ public sealed record InstallRequest(AppInfo App, AppVersion Version, AppPackage 
     public bool TrackLatest { get; init; }
 }
 
-/// <summary>Root is the install location; LaunchFile is the resolved absolute path inside the version directory.</summary>
+/// <summary>Root is the install location. LaunchFile is the resolved absolute path inside the version directory,
+/// or the empty string for a files-only installation with no declared launcher.</summary>
 public sealed record InstalledApp(string AppId, string Name, string Version, string Root, string LaunchFile)
 {
     public string? CatalogKey { get; init; }
+    /// <summary>A non-fatal reason the package did not receive an application menu entry.</summary>
+    public string? MenuWarning { get; init; }
     public ReleaseChannel? TrackedChannel { get; init; }
     public string? PackageKey { get; init; }
     /// <summary>Used to distinguish packages without a unique UpdateKey in a tracked installation.</summary>
@@ -75,6 +90,8 @@ public interface IPluginSettingsPage<out TView> : IPluginSettings where TView : 
 
 public interface IAppSourcePlugin : IPlugin
 {
+    /// <summary>Source policy for launch target selection and per-user menu entries. Defaults to no menu entry.</summary>
+    AppMenuPolicy MenuPolicy => AppMenuPolicy.None;
     Task<IReadOnlyList<AppInfo>> GetCatalogAsync(CancellationToken cancellationToken = default);
     /// <summary>User-requested reload. Cached sources should check with their origin even if the cached data is fresh.</summary>
     Task<IReadOnlyList<AppInfo>> RefreshCatalogAsync(CancellationToken cancellationToken = default) => GetCatalogAsync(cancellationToken);

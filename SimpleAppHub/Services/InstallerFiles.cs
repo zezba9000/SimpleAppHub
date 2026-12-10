@@ -53,10 +53,14 @@ internal static class InstallerFiles
                 throw new IOException($"Linked installation paths are not supported: '{p}'.");
     }
 
-    internal static string ReadLaunch(string dir)
+    internal static string ReadLaunch(string dir) => ReadOptionalLaunch(dir)
+        ?? throw new InvalidDataException("A package launch target is missing from metadata.xml.");
+
+    internal static string? ReadOptionalLaunch(string dir)
     {
         string manifest = Path.Combine(dir, "metadata.xml");
         RejectLinks(manifest);
+        if (Attributes(manifest) == null) return null;
         using var file = File.OpenRead(manifest);
         using var reader = XmlReader.Create(file, new XmlReaderSettings
         {
@@ -64,6 +68,7 @@ internal static class InstallerFiles
             MaxCharactersInDocument = 1024 * 1024
         });
         var root = XDocument.Load(reader).Root;
+        if (root?.Name == "metadata" && !root.Elements("launch").Any()) return null;
         if (root?.Name != "metadata" || root.Elements("launch").ToArray() is not [var launch] || launch.HasElements)
             throw new InvalidDataException("metadata.xml must contain one <metadata><launch> path.");
         return RelativePath(launch.Value.Trim());

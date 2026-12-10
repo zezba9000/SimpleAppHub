@@ -15,7 +15,7 @@ public partial class MainWindow : Window
 {
     private readonly HttpClient _client;
     private readonly CookieContainer? _cookies;
-    private readonly IAppInstaller _installer = new AppInstaller();
+    private readonly AppInstaller _installer;
     private readonly string _settingsFile;
     private readonly string _catalogCacheDirectory;
     private HubSettings _settings = HubSettings.Defaults();
@@ -50,8 +50,9 @@ public partial class MainWindow : Window
     }
 #endif
 
-    internal MainWindow(string settingsFile, HttpMessageHandler handler, string? cacheDirectory = null)
+    internal MainWindow(string settingsFile, HttpMessageHandler handler, string? cacheDirectory = null, AppInstaller? installer = null)
     {
+        _installer = installer ?? new AppInstaller();
         _settingsFile = settingsFile;
         _catalogCacheDirectory = cacheDirectory ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsFile))!, "catalog-cache");
         _client = new HttpClient(handler);
@@ -141,13 +142,16 @@ public partial class MainWindow : Window
         {
             // Select the bundled sample first, regardless of which custom file reads fastest.
             if (_feeds.Count > 0) await LoadConfiguredFeedAsync(_feeds[0]);
-            await Task.WhenAll(_feeds.Skip(1).Where(f => f.Address.IsFile).Select(f => LoadConfiguredFeedAsync(f))
-                .Append(RefreshInstalledAsync()));
+            await Task.WhenAll(_feeds.Skip(1).Where(f => f.Address.IsFile).Select(f => LoadConfiguredFeedAsync(f)));
             LoadPlugins();
+            await RegisterExistingMenusAsync([_settings.ActiveRoot]);
+            await RefreshInstalledAsync();
         });
         Status.Text = string.Join("  ", new[] { settingsError, Status.Text }.Where(s => !string.IsNullOrEmpty(s)));
-        // Remote loading continues with the local catalogs, library and Settings already usable.
-        await Task.WhenAll(AllFeeds.Where(f => !f.Address.IsFile).ToArray().Select(f => LoadConfiguredFeedAsync(f)));
+        // A slow remote catalog or secondary install location should not hold the window disabled.
+        var otherRoots = _settings.Roots.Where(r => !HubSettings.PathComparer.Equals(r, _settings.ActiveRoot)).ToArray();
+        await Task.WhenAll(AllFeeds.Where(f => !f.Address.IsFile).ToArray().Select(f => LoadConfiguredFeedAsync(f))
+            .Append(RegisterExistingMenusAsync(otherRoots)));
     }
 
     private async Task RunAsync(Func<Task> action)
@@ -403,7 +407,11 @@ public partial class MainWindow : Window
         var newest = _availableVersions.FirstOrDefault();
         Update.IsEnabled = LatestSelected ? slot != null : entry != null && newest != null && InstallsFor(entry).Any(i => !i.IsLatest)
             && !Occupied(newest.Version);
-        Launch.IsEnabled = Uninstall.IsEnabled = Library.SelectedItem is InstalledApp;
+        var libraryApp = Library.SelectedItem as InstalledApp;
+        Uninstall.IsEnabled = libraryApp != null;
+        Launch.IsEnabled = libraryApp != null && File.Exists(libraryApp.LaunchFile);
+        InstalledMenuWarning.Text = libraryApp?.MenuWarning;
+        InstalledMenuWarning.IsVisible = libraryApp?.MenuWarning != null;
         RemoveRoot.IsEnabled = _settings.Roots.Length > 1;
         AddCatalog.IsEnabled = !string.IsNullOrWhiteSpace(CatalogAddress.Text);
         EditCatalog.IsEnabled = AddCatalog.IsEnabled && CatalogList.SelectedItem is CatalogFeed { IsSample: false } selected
@@ -458,7 +466,9 @@ public partial class MainWindow : Window
             }
         }
         finally { await RefreshInstalledAsync(); }
-        Status.Text = $"{app.Name} {version.Version} is installed.";
+        var installed = _installed.FirstOrDefault(i => i.AppId == app.Id && i.CatalogKey == request.CatalogKey &&
+            i.Name == app.Name && i.Version == version.Version && i.TrackedChannel == (request.TrackLatest ? version.Channel : (ReleaseChannel?)null));
+        Status.Text = $"{app.Name} {version.Version} is installed." + (installed?.MenuWarning is { } note ? $" {note}" : "");
     });
 
     private async Task RefreshInstalledAsync()
@@ -477,6 +487,25 @@ public partial class MainWindow : Window
         };
         if (LatestSelected) SelectPackages();
         else RefreshActions();
+    }
+
+    private Task RegisterExistingMenusAsync(IEnumerable<string> roots)
+    {
+        var policies = _feeds.ToDictionary(f => f.Key, _ => AppMenuPolicy.ManifestOrCatalog);
+        foreach (var feed in _pluginFeeds.Values)
+        {
+            try { policies[feed.Key] = feed.Source.MenuPolicy; }
+            catch (Exception ex) { Trace.TraceWarning($"Could not check the menu policy for {feed.Label}: {ex.Message}"); }
+        }
+        var token = _windowLifetime.Token;
+        return Task.Run(async () =>
+        {
+            foreach (var root in roots)
+                try { await _installer.RegisterExistingMenusAsync(root, policies, token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                { Trace.TraceWarning($"Could not check installed menu items in '{root}': {ex.Message}"); }
+        });
     }
 
     private async void UninstallInstalled_Click(object? sender, RoutedEventArgs e)
@@ -545,12 +574,14 @@ public partial class MainWindow : Window
 
     private async Task ChangeLocationsAsync(HubSettings next)
     {
+        var added = next.Roots.Except(_settings.Roots, HubSettings.PathComparer).ToArray();
         try
         {
             next.Save(_settingsFile);
             _settings = next;
         }
         finally { ShowLocations(); }
+        if (added.Length > 0) await RegisterExistingMenusAsync(added);
         await RefreshInstalledAsync();
         Status.Text = $"Selected {next.ActiveRoot}.";
     }

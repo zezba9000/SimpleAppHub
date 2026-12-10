@@ -18,24 +18,28 @@ internal static class PublishedPortableSmoke
         var root = Directory.CreateTempSubdirectory($"Hub-{app.Name}-");
         try
         {
-            var installer = new AppInstaller();
+            var installer = TestHost.Installer(root.FullName);
             var request = new InstallRequest(app, version, package, root.FullName) { CatalogKey = catalogKey ?? $"plugin:{source.Id}" };
             var created = await installer.InstallAsync(request, source);
-            var installed = new AppInstaller().ListInstalled(root.FullName).Single();
+            var installed = TestHost.Installer(root.FullName).ListInstalled(root.FullName).Single();
             var dir = Path.Combine(root.FullName, app.Name, version.Version);
             var launch = installed.LaunchFile;
             var relativeLaunch = Path.GetRelativePath(dir, launch);
+            var manifestLaunch = source.MenuPolicy == AppMenuPolicy.ManifestOrCatalog ? InstallerFiles.ReadOptionalLaunch(dir) : null;
             if (created != installed || installed.AppId != app.Id || installed.CatalogKey != request.CatalogKey || installed.Version != version.Version ||
-                !File.Exists(launch) || !IsPromotedLaunch(package.PortableLaunchPath!, relativeLaunch))
+                !File.Exists(launch) || !(relativeLaunch == manifestLaunch || IsPromotedLaunch(package.PortableLaunchPath!, relativeLaunch)))
                 throw new InvalidDataException($"Installed {app.Name} metadata does not match the selected portable build.");
             var entries = Directory.EnumerateFileSystemEntries(dir).Where(p => Path.GetFileName(p) != InstallerFiles.Marker).Take(2).ToArray();
             if (entries is [var only] && Directory.Exists(only) && !only.EndsWith(".app", StringComparison.OrdinalIgnoreCase) &&
                 !File.GetAttributes(only).HasFlag(FileAttributes.ReparsePoint))
                 throw new InvalidDataException($"The portable build still has an enclosing directory: {only}");
+            var menuDir = TestHost.MenuDirectory(root.FullName);
+            var shortcut = OperatingSystem.IsWindows() || OperatingSystem.IsLinux()
+                ? Directory.EnumerateFiles(menuDir, OperatingSystem.IsWindows() ? "*.lnk" : "*.desktop", SearchOption.AllDirectories).Single() : null;
             await installer.UninstallAsync(installed);
-            if (installer.ListInstalled(root.FullName).Count != 0 || File.Exists(launch))
+            if (installer.ListInstalled(root.FullName).Count != 0 || File.Exists(launch) || File.Exists(shortcut))
                 throw new IOException($"{app.Name} was not removed.");
-            Console.WriteLine($"Verified install, metadata rediscovery ({relativeLaunch}) and uninstall of {app.Name} {version.Version} without launching it.");
+            Console.WriteLine($"Verified install, metadata rediscovery ({relativeLaunch}){(shortcut != null ? ", menu shortcut" : "")} and uninstall of {app.Name} {version.Version} without launching it.");
         }
         finally { root.Delete(true); }
     }

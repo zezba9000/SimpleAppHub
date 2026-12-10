@@ -31,7 +31,8 @@ internal static class PluginPageTests
                 archive.CreateEntryFromFile(Path.Combine(AppContext.BaseDirectory, "plugin.json"), "plugin.json");
             }
 
-            var window = new MainWindow(settings, new Offline());
+            MainWindow NewWindow() => TestHost.Window(settings, new Offline());
+            var window = NewWindow();
             T Get<T>(string name) where T : Control => window.FindControl<T>(name)!;
             void Click(string name)
             {
@@ -62,7 +63,7 @@ internal static class PluginPageTests
                 if (GreetingApps().Single().App.Description != "Saved greeting") throw new Exception("Settings did not refresh the source");
 
                 window.Close();
-                window = new MainWindow(settings, new Offline());
+                window = NewWindow();
                 window.Show();
                 await Ready();
                 var entry = GreetingApps().Single();
@@ -70,7 +71,7 @@ internal static class PluginPageTests
                 Get<ListBox>("Apps").SelectedItem = entry;
                 Click("Install");
                 await Ready();
-                var installed = new AppInstaller().ListInstalled(root).Single();
+                var installed = TestHost.Installer(temp.FullName).ListInstalled(root).Single();
                 if (installed.CatalogKey != entry.Feed.Key || !File.ReadAllText(installed.LaunchFile).Contains("Saved greeting"))
                     throw new Exception("Plugin package installed with wrong source or contents");
 
@@ -83,7 +84,7 @@ internal static class PluginPageTests
                 await Ready();
                 if (GreetingApps().Any() || !File.Exists(installed.LaunchFile)) throw new Exception("Removing the plugin also removed its app or left a stale feed");
                 window.Close();
-                window = new MainWindow(settings, new Offline());
+                window = NewWindow();
                 window.Show();
                 await Ready();
                 if (GreetingApps().Any()) throw new Exception("Removed plugin reappeared after restart");

@@ -28,6 +28,7 @@ public partial class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSo
 
     public string Id => "coderepos";
     public string Name => "Code Repos";
+    public AppMenuPolicy MenuPolicy => AppMenuPolicy.ManifestOrCatalog;
     public string? LastCacheWarning { get; private set; }
 
     public async Task<IReadOnlyList<AppInfo>> GetCatalogAsync(CancellationToken cancellationToken = default)

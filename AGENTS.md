@@ -48,12 +48,14 @@ Package scripts run as the current user, in the installed version directory. Use
 - **Plugins** installs and removes local managed plugin ZIPs; optional `IPluginSettings` pages have per-plugin persistence. Keep [PluginDocs.md](PluginDocs.md) and its buildable example up to date with contract changes.
 - Built-in plugins remain listed and can only be disabled or re-enabled. Preserve configured feeds and installed apps when a source is disabled.
 - Keep ordinary catalog ZIP metadata and script behavior intact. Source plugins may instead specify a relative launch path for unmodified portable archives: these must not run hooks.
+- `IAppSourcePlugin.MenuPolicy` defaults to `AppMenuPolicy.None`. Code Repos uses `ManifestOrCatalog`: prefer a valid payload `metadata.xml` `<launch>` for **both** in-app Launch and the menu, otherwise use the exact catalog-declared portable launch path. Never guess a target. Blender and Krita use `InstalledLauncher`; third-party sources can opt into either policy.
 
 ### App Management
 - Multiple versions of an app can be installed side-by-side.
 - Release channels: `Release | Beta | Alpha | Testing`.
 - Operations: Install, Uninstall, Update, Repair.
 - **Installed → Update** and **Update All Apps** refresh tracked installs from their original source, channel and package target. The bulk action covers all configured roots and leaves pinned installs alone.
+- The installer owns eligible per-user Windows Start Menu or Linux XDG applications entries per install root and slot (pinned version or tracked channel). Refresh that slot on repair/update; on uninstall remove only its owned entry, even with its source disabled or removed. **Installed → Launch** does not depend on a menu entry.
 
 ### Install Locations
 - Default root: `C:\SimpleAppHub` (or equivalent drive letter).
@@ -62,21 +64,18 @@ Package scripts run as the current user, in the installed version directory. Use
 - An install request carries its own root. Persisting a root preference per app is a later milestone.
 
 ### Package Format (CodeRepos)
-- Standard releases are `.zip` files. For custom names a version can add `packageTargets` keyed by platform and architecture, e.g. `win` → `x64` → `{ "url": "upstream.zip", "launch": "bin/app.exe" }`. Mapped portable Linux `.tar.gz` packages need an explicit `launch`; see [the catalog schema example](README.md#mapping-custom-release-filenames).
+- Standard releases are `.zip` files. For custom names a version can add `packageTargets` keyed by platform and architecture, e.g. `win` → `x64` → `{ "url": "upstream.zip", "launch": "bin/app.exe" }`. Mapped Linux `.tar.gz` archives are always hook-free and use the same manifest-first launcher selection; see [the catalog schema example](README.md#mapping-custom-release-filenames).
 - Platform naming:
   - Specific: `win11-x64.zip`, `win11-x86.zip`, `linux-x64.zip`, etc.
   - Generic (any OS version): `winX-x64.zip`, `linuxX-x64.zip`, etc.
 - Offer only packages for the current OS family. Within that family, keep all published architectures visible; warn on a mismatched architecture or OS version and allow the user to proceed or cancel.
-- Every ZIP without an explicit portable launch target **must** contain a `metadata.xml` defining:
-  - Launch file/script
-  - Optional description and other metadata
+- With neither a manifest launcher declaration nor a catalog launch path, keep the installation, warn, disable **Launch**, and omit its menu entry. Do not mask broken required metadata or hook failures in legacy metadata-based packages; preserve their validation and rollback.
 - Place `metadata.xml` at the payload root; for example, `<metadata><launch>bin/app.exe</launch></metadata>`. The installer strips single-directory wrappers but preserves sibling entries and macOS `.app` bundles. A source's explicit portable launch path is relative to the **archive**; the installed marker's path is relative to the **version folder**.
 - Optional scripts inside the extracted folder:
   - `install.bat` / `install.sh`
   - `uninstall.bat` / `uninstall.sh`
   - Others as needed (repair, etc.)
-- If no install script is present, treat the app as portable. Automatic Start Menu alias creation for portable packages is planned.
-- If no uninstall script is present, uninstall simply removes the version folder and any aliases.
+- A mapped portable archive never runs hooks, even when its manifest supplies the preferred launcher. Passenger's existing catalog launch path supplies its Windows or Linux shortcut without a catalog update.
 
 ## Key Interfaces & Models
 
@@ -123,6 +122,5 @@ Located in `SimpleAppHub.Plugin`:
 
 - [ ] Discover release versions and assets directly from GitHub/GitLab; keep the explicit catalog usable for offline fixtures.
 - [ ] Add a plugin marketplace for discovering published plugins; local ZIP installation is available.
-- [ ] Create and remove OS launcher aliases for portable packages. For now, **Installed → Launch** opens the metadata target directly.
 - [ ] Add per-app install-location overrides to settings and the UI.
 - [ ] Revisit a persistent installed-app database if scanning configured locations stops being sufficient.

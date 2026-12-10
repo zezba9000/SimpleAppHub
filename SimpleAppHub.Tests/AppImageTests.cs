@@ -1,5 +1,4 @@
 using SimpleAppHub.Plugin;
-using SimpleAppHub.Services;
 
 namespace SimpleAppHub.Tests;
 
@@ -22,7 +21,7 @@ internal static class AppImageTests
         var app = new AppInfo("krita", "Krita", "KDE", "Art", "Paint", uri);
         var package = new AppPackage(fileName, uri, null) { ArchiveFormat = PortableArchiveFormat.AppImage, PortableLaunchPath = fileName };
         var request = new InstallRequest(app, new AppVersion("6.0.5", ReleaseChannel.Release, [package]), package, root) { CatalogKey = "fixture:krita" };
-        var installer = new AppInstaller();
+        var installer = TestHost.Installer(root);
         await RejectAsync<InvalidDataException>(() => installer.InstallAsync(request, new ImageSource("<html>Mirror is temporarily unavailable.</html>"u8.ToArray())));
         Check(!Directory.EnumerateFileSystemEntries(Path.Combine(root, app.Name)).Any(), "Invalid AppImage left a staged or installed file.");
         var installed = await installer.InstallAsync(request, source);
@@ -32,7 +31,7 @@ internal static class AppImageTests
         Check(Directory.GetFileSystemEntries(dir).Length == 2, "Expected only the AppImage and the install marker.");
         if (!OperatingSystem.IsWindows())
             Check(File.GetUnixFileMode(installed.LaunchFile).HasFlag(UnixFileMode.UserExecute), "AppImage is not executable by its owner.");
-        installer = new AppInstaller();
+        installer = TestHost.Installer(root);
         Check(installer.ListInstalled(root).Single() == installed && installed.CatalogKey == request.CatalogKey, "AppImage ownership did not round-trip.");
         await RejectAsync<IOException>(() => installer.InstallAsync(request, source));
         await RejectAsync<InvalidDataException>(() => installer.RepairAsync(request with { CatalogKey = "elsewhere" }, source));
@@ -59,7 +58,7 @@ internal static class AppImageTests
         // Simulate a stray hook added after installation. Even a restarted host must skip it.
         bool windows = OperatingSystem.IsWindows();
         File.WriteAllText(Path.Combine(dir, windows ? "uninstall.bat" : "uninstall.sh"), windows ? "@exit /b 71" : "exit 71");
-        installer = new AppInstaller();
+        installer = TestHost.Installer(root);
         await installer.UninstallAsync(installer.ListInstalled(root).Single(i => i.Version == installed.Version));
         Check(installer.ListInstalled(root).Single() == other && File.ReadAllBytes(other.LaunchFile).SequenceEqual(image),
             "AppImage uninstall affected the side-by-side installation.");

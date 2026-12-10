@@ -20,7 +20,7 @@ internal static class PortableArchiveTests
 
     private static async Task ZipLifecycleAsync(HubFixture f)
     {
-        var installer = new AppInstaller();
+        var installer = f.NewInstaller();
         const string launch = "dist/blender-4.5.0-windows-x64/blender.exe";
         var old = Package(await f.RequestAsync("1.0"), launch);
         var next = Package(await f.RequestAsync("2.0"), launch.Replace("4.5.0", "4.5.1"));
@@ -56,7 +56,7 @@ internal static class PortableArchiveTests
         f.SetPackage("1.0", Payload(launch, "repaired"));
         File.Delete(expected);
         await installer.RepairAsync(old, f.Source);
-        var restarted = new AppInstaller();
+        var restarted = f.NewInstaller();
         var found = restarted.ListInstalled(f.Root).OrderBy(a => a.Version).ToArray();
         Check(found.Length == 2 && found[0].LaunchFile == expected && File.ReadAllText(expected) == "repaired", "ZIP repair or rediscovery failed.");
         await restarted.UninstallAsync(found[0]);
@@ -74,7 +74,7 @@ internal static class PortableArchiveTests
             JsonSerializer.Serialize(new { AppId = "demo", Name = "Demo", Version = "1.0", Launch = "readme.txt" }));
         File.WriteAllText(Path.Combine(dir, OperatingSystem.IsWindows() ? "uninstall.bat" : "uninstall.sh"),
             OperatingSystem.IsWindows() ? "@exit /b 71" : "exit 71");
-        var installer = new AppInstaller();
+        var installer = f.NewInstaller();
         var app = installer.ListInstalled(f.Root).Single();
         try { await installer.UninstallAsync(app); }
         catch (IOException ex) when (ex.Message.Contains("71", StringComparison.Ordinal))
@@ -142,7 +142,7 @@ internal static class PortableArchiveTests
             "/Td6WFoAAATm1rRGAgAhARYAAAB0L+Wj4Cf/AOxdADEbCNQvSt0p2hJd9T2r/RLjuxBHj75Qo41QziZaSpIi4bK+cZ8eXtbn3EOCYScNAVlL5WDJb/sR03sWRQOWlgJFMMruq11bZpnWBbBr5KeTGN0gimhNZ+OD3PNIOoihtVrxScRkecZg+OajCEujWGitWmXkOI1/INwp/sA80kAPK9jsOAYTrr35rg0PlIUkFk1oY0+neyk9kvsK+kAEFp1IPyPKE1Ancvmna7pLa67HMqkMBdSF8oG0iAvX8rWLULr6dtPJVA8njPY7Y0dZOVIZ+7xnj5BGVjyCEz+pFDB8kHAqwnln452bdiYAAAeVf7NKwgM8AAGIAoBQAACDiZPKscRn+wIAAAAABFla");
         var request = Package(await f.RequestAsync("1.0"), "blender-4.5.0-linux-x64/blender", PortableArchiveFormat.TarXz);
         f.SetPackage("1.0", archive);
-        var installer = new AppInstaller();
+        var installer = f.NewInstaller();
         InstalledApp app;
         try { app = await installer.InstallAsync(request, f.Source); }
         catch (IOException ex) when (!OperatingSystem.IsLinux() && ex.InnerException is Win32Exception { NativeErrorCode: 2 })
@@ -176,7 +176,7 @@ internal static class PortableArchiveTests
         Check(File.ReadAllText(app.LaunchFile) == "portable binary", "Cancelled repair replaced the previous version.");
         f.SetPackage("1.0", archive);
         await installer.RepairAsync(request, f.Source);
-        await new AppInstaller().UninstallAsync(installer.ListInstalled(f.Root).Single());
+        await f.NewInstaller().UninstallAsync(installer.ListInstalled(f.Root).Single());
         Check(!Directory.EnumerateFileSystemEntries(Path.Combine(f.Root, request.App.Name)).Any(), "tar.xz install or work directory left behind.");
     }
 

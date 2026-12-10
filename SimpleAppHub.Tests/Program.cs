@@ -39,12 +39,15 @@ internal static class Program
         }
         if (args is ["--verify-discovery", var root, .. var versions])
         {
-            try { ExpectVersions(new AppInstaller(), root, versions); return 0; }
+            try { ExpectVersions(TestHost.Installer(root), root, versions); return 0; }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
         }
         (string Name, Func<Task> Run)[] scenarios =
         [
             ("Catalog, release order, package download and platform warnings", CatalogAsync),
+            ("Source menu policies and third-party opt-in default", SourceMenuPoliciesAsync),
+            ("Application menu file formats, targets and ownership", AppMenuFileTests.RunAsync),
+            ("Application menu entries across install, repair, update and uninstall", MenuLifecycleTests.RunAsync),
             ("Persistent HTTP catalog cache, freshness, revalidation and fallback", CatalogCacheTests.RunAsync),
             ("Host OS families, aliases and releases without host builds", CatalogHostFamilyAsync),
             ("Explicit catalog platform and architecture mappings", PackageMappingTests.RunAsync),
@@ -63,7 +66,7 @@ internal static class Program
             ("Latest installation slots, ownership, updates and rollback", LatestInstallerTests.RunAsync),
             ("Latest release selection preserves channel and package variant", LatestPackageTests.RunAsync),
             ("Latest picker, individual updates and updates across install locations", LatestPageTests.RunAsync),
-            ("Invalid install, update and repair roll back; a corrected package succeeds", RollbackAsync),
+            ("Launcherless install, invalid manifest rollback and recovery", RollbackAsync),
             ("An unmanaged directory at the install destination is preserved", UnmanagedTargetAsync),
             ("Scripted install and uninstall hooks", ScriptsAsync),
             ("Default catalog first run, settings upgrades, deduplication and saved preferences", CatalogSettingsTests.RunAsync),
@@ -108,6 +111,21 @@ internal static class Program
         return Task.CompletedTask;
     }
 #endif
+
+    private static Task SourceMenuPoliciesAsync()
+    {
+        using var client = new HttpClient();
+        (IAppSourcePlugin Source, AppMenuPolicy Expected)[] cases =
+        [
+            (new CodeReposSource(client, new Uri("https://example.test/catalog.json")), AppMenuPolicy.ManifestOrCatalog),
+            (new BlenderSource(client), AppMenuPolicy.InstalledLauncher),
+            (new KritaSource(client), AppMenuPolicy.InstalledLauncher),
+            (new GreetingPlugin.GreetingSource(), AppMenuPolicy.None)
+        ];
+        foreach (var (source, expected) in cases)
+            Check(source.MenuPolicy == expected, $"{source.Name}: expected menu policy {expected}, got {source.MenuPolicy}.");
+        return Task.CompletedTask;
+    }
 
     private static async Task CatalogAsync()
     {
@@ -161,7 +179,7 @@ internal static class Program
         using var f = new HubFixture();
         var old = await f.RequestAsync("1.0");
         var latest = await f.RequestAsync("2.0");
-        IAppInstaller installer = new AppInstaller();
+        IAppInstaller installer = f.NewInstaller();
         var unrelatedFolder = Path.Combine(f.Root, "Demo", "personal");
         Directory.CreateDirectory(unrelatedFolder);
         var unrelatedFile = Path.Combine(unrelatedFolder, "keep.txt");
@@ -182,13 +200,13 @@ internal static class Program
         CheckContent(f.Readme("2.0"), "two");
 
         File.Delete(f.Readme("2.0"));
-        ExpectVersions(new AppInstaller(), f.Root, "1.0", "2.0");
+        ExpectVersions(f.NewInstaller(), f.Root, "1.0", "2.0");
         await installer.RepairAsync(latest, f.Source);
         CheckContent(f.Readme("2.0"), "two");
         CheckContent(f.Readme("1.0"), "one");
 
         await VerifyInFreshProcessAsync(f.Root, "1.0", "2.0");
-        IAppInstaller restarted = new AppInstaller();
+        IAppInstaller restarted = f.NewInstaller();
         var discovered = ExpectVersions(restarted, f.Root, "1.0", "2.0");
         var restoredOld = discovered.Single(x => x.Version == "1.0");
         var restoredNew = discovered.Single(x => x.Version == "2.0");
@@ -200,7 +218,7 @@ internal static class Program
         CheckContent(f.Readme("2.0"), "two");
         await restarted.UninstallAsync(restoredNew);
         Check(!Directory.Exists(f.VersionDirectory("2.0")), "Uninstall left the new version's directory.");
-        ExpectVersions(new AppInstaller(), f.Root);
+        ExpectVersions(f.NewInstaller(), f.Root);
         CheckContent(unrelatedFile, "keep personal notes");
         CheckContent(rootFile, "keep root file");
     }
@@ -210,24 +228,39 @@ internal static class Program
         using var f = new HubFixture();
         var old = await f.RequestAsync("1.0");
         var latest = await f.RequestAsync("2.0");
-        IAppInstaller installer = new AppInstaller();
-        f.SetPackage("1.0", HubFixture.Zip(("readme.txt", "no metadata")));
-        await MustFailAsync(() => installer.InstallAsync(old, f.Source), "Install accepted missing metadata.");
+        IAppInstaller installer = f.NewInstaller();
+        (string, string) FailingHook(string action) => OperatingSystem.IsWindows()
+            ? ($"{action}.bat", "@exit /b 31\r\n") : ($"{action}.sh", "exit 31\n");
+        f.SetPackage("1.0", HubFixture.Zip(("readme.txt", "no metadata"), FailingHook("install"),
+            FailingHook("repair"), FailingHook("uninstall")));
+        var noLaunch = await installer.InstallAsync(old, f.Source);
+        Check(noLaunch.LaunchFile == "", "A package with no declared launcher acquired a launch target.");
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
+            Check(!string.IsNullOrWhiteSpace(noLaunch.MenuWarning), "A launcherless installation had no warning.");
+        CheckContent(f.Readme("1.0"), "no metadata");
+        await installer.RepairAsync(old, f.Source);
+        var restarted = f.NewInstaller();
+        Check(ExpectVersions(restarted, f.Root, "1.0").Single() == noLaunch, "Launcherless install did not survive rediscovery.");
+        await restarted.UninstallAsync(noLaunch);
+        Check(!Directory.Exists(f.VersionDirectory("1.0")), "Uninstall left the launcherless package on disk.");
+
+        f.SetPackage("1.0", HubFixture.Zip(("metadata.xml", HubFixture.Metadata)));
+        await MustFailAsync(() => installer.InstallAsync(old, f.Source), "Install accepted a nonexistent manifest launch target.");
         Check(!Directory.Exists(f.VersionDirectory("1.0")), "Invalid install left a version directory.");
-        ExpectVersions(new AppInstaller(), f.Root);
+        ExpectVersions(f.NewInstaller(), f.Root);
         f.SetPackage("1.0", HubFixture.PortableZip("original"));
         await installer.InstallAsync(old, f.Source);
 
         f.SetPackage("2.0", Encoding.UTF8.GetBytes("not a ZIP"));
         await MustFailAsync(() => installer.UpdateAsync(latest, f.Source), "Update accepted a corrupt archive.");
         Check(!Directory.Exists(f.VersionDirectory("2.0")), "Invalid update left a version directory.");
-        ExpectVersions(new AppInstaller(), f.Root, "1.0");
+        ExpectVersions(f.NewInstaller(), f.Root, "1.0");
         CheckContent(f.Readme("1.0"), "original");
 
         f.SetPackage("1.0", HubFixture.Zip(("metadata.xml", "<metadata><launch>missing.txt</launch></metadata>"),
             ("readme.txt", "broken replacement")));
         await MustFailAsync(() => installer.RepairAsync(old, f.Source), "Repair accepted a nonexistent launch file.");
-        ExpectVersions(new AppInstaller(), f.Root, "1.0");
+        ExpectVersions(f.NewInstaller(), f.Root, "1.0");
         CheckContent(f.Readme("1.0"), "original");
 
         f.SetPackage("1.0", HubFixture.PortableZip("repaired"));
@@ -236,7 +269,7 @@ internal static class Program
         await installer.UpdateAsync(latest, f.Source);
         CheckContent(f.Readme("1.0"), "repaired");
         CheckContent(f.Readme("2.0"), "updated");
-        foreach (var app in ExpectVersions(new AppInstaller(), f.Root, "1.0", "2.0"))
+        foreach (var app in ExpectVersions(f.NewInstaller(), f.Root, "1.0", "2.0"))
             await installer.UninstallAsync(app);
     }
 
@@ -246,13 +279,13 @@ internal static class Program
         var request = await f.RequestAsync("1.0");
         Directory.CreateDirectory(f.VersionDirectory("1.0"));
         File.WriteAllText(f.Readme("1.0"), "personal file with a colliding name");
-        IAppInstaller installer = new AppInstaller();
+        IAppInstaller installer = f.NewInstaller();
         ExpectVersions(installer, f.Root);
         await MustFailAsync(() => installer.InstallAsync(request, f.Source), "Install took over an unmanaged folder.");
         CheckContent(f.Readme("1.0"), "personal file with a colliding name");
         await MustFailAsync(() => installer.RepairAsync(request, f.Source), "Repair took over an unmanaged folder.");
         CheckContent(f.Readme("1.0"), "personal file with a colliding name");
-        ExpectVersions(new AppInstaller(), f.Root);
+        ExpectVersions(f.NewInstaller(), f.Root);
     }
 
     private static async Task ScriptsAsync()
@@ -272,7 +305,7 @@ internal static class Program
             f.SetPackage("1.0", HubFixture.Zip(("metadata.xml", HubFixture.Metadata), ("readme.txt", "scripted"),
                 Hook("install"), Hook("uninstall")));
             var request = await f.RequestAsync("1.0");
-            IAppInstaller installer = new AppInstaller();
+            IAppInstaller installer = f.NewInstaller();
             var app = await installer.InstallAsync(request, f.Source);
             Check(File.ReadAllText(Path.Combine(f.DirectoryPath, "install.mark")).Trim() == "install",
                 "Install hook did not leave its marker.");
@@ -280,7 +313,7 @@ internal static class Program
             Check(File.ReadAllText(Path.Combine(f.DirectoryPath, "uninstall.mark")).Trim() == "uninstall",
                 "Uninstall hook did not leave its marker.");
             Check(!Directory.Exists(f.VersionDirectory("1.0")), "Scripted version directory was not removed.");
-            ExpectVersions(new AppInstaller(), f.Root);
+            ExpectVersions(f.NewInstaller(), f.Root);
         }
         finally
         {

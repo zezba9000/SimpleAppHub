@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.Json;
 using SimpleAppHub.Plugin;
 using SimpleAppHub.Plugin.CodeRepos;
-using SimpleAppHub.Services;
 
 namespace SimpleAppHub.Tests;
 
@@ -92,7 +91,7 @@ internal static class PackageMappingTests
             Release("3", """
                 "packageTargets":{
                   "win":{"x64":{"url":"v3/tool-3.zip","launch":"tool-3/app"},"arm64":"v3/tool-3.zip"},
-                  "lin":{"x64":{"url":"tool-3.tar.gz","launch":"app"}},
+                  "lin":{"x64":"tool-3.tar.gz"},
                   "mac":{"x64":"mac-3.zip"}}
                 """),
             Release("2", """ "packageTargets":{"WINDOWS":{"X64":"mirror/tool-2.zip"},"linux":{"x64":"tool-2.zip"},"osx":{"x64":"mac-2.zip"}} """),
@@ -137,7 +136,6 @@ internal static class PackageMappingTests
             """ "packageTargets":{"lin":{"arm":"A.zip.exe#looks-like.zip"}} """,
             """ "packageTargets":{"lin":{"arm":"dir.zip/"}} """, """ "packageTargets":{"lin":{"arm":".zip"}} """,
             """ "packageTargets":{"lin":{"arm":"bad%5Cpath.zip"}} """,
-            """ "packageTargets":{"lin":{"arm":"A.tar.gz"}} """,
             """ "packageTargets":{"lin":{"arm":{"url":"A.tar.xz","launch":"app"}}} """,
             """ "packageTargets":{"mac":{"arm":{"url":"A.tar.gz","launch":"app"}}} """
         };
@@ -232,7 +230,7 @@ internal static class PackageMappingTests
             var release = versions.Single(v => v.Version == version);
             return new(app, release, release.Packages.Single(), fixture.Root);
         }
-        var installer = new AppInstaller();
+        var installer = fixture.NewInstaller();
         var scripted = await installer.InstallAsync(Request("1"), source);
         Check(scripted.LaunchFile == Path.Combine(fixture.Root, app.Name, "1", "readme.txt") &&
             File.ReadAllText(scripted.LaunchFile).Trim() == "installed", "Mapped metadata ZIP did not run its install hook at the payload root.");
@@ -244,7 +242,7 @@ internal static class PackageMappingTests
         await installer.RepairAsync(Request("2"), source);
         Check(File.ReadAllText(scripted.LaunchFile).Trim() == "repaired" && File.ReadAllText(portable.LaunchFile) == "fixed",
             "Mapped repairs did not preserve each ZIP's hook behavior.");
-        installer = new AppInstaller();
+        installer = fixture.NewInstaller();
         var found = installer.ListInstalled(fixture.Root).OrderBy(a => a.Version).ToArray();
         Check(found.SequenceEqual([scripted, portable]), "Restart lost mapped versions.");
         await installer.UninstallAsync(found[0]);

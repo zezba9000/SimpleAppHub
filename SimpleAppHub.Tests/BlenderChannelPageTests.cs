@@ -20,7 +20,7 @@ internal static class BlenderChannelPageTests
             string settings = Path.Combine(temp.FullName, "settings.json"), root = Path.Combine(temp.FullName, "apps");
             new HubSettings([], [root], root, true) { CodeReposEnabled = false }.Save(settings);
             var server = new Builds();
-            var window = new MainWindow(settings, server);
+            var window = TestHost.Window(settings, server);
             T Get<T>(string name) where T : Control => window.FindControl<T>(name)!;
             async Task Until(Func<bool> done) { while (!done()) await Task.Delay(10, timeout.Token); }
             try

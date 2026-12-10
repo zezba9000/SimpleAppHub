@@ -24,7 +24,16 @@ The **Installed** tab shows the actual installed version. Click **Update** next 
 
 Tracked releases live in `<root>/<app>/latest/`; other channels use `latest-beta/`, `latest-alpha/` or `latest-testing/`. The installer strips enclosing directories that contain only another directory. For example, `blender-5.3/app/blender.exe` becomes `Blender/latest/blender.exe`, so a shortcut to that file still works when the next archive changes the wrapper name. Files alongside folders, sibling directories such as `bin` and `lib`, and macOS `.app` bundles keep their layout.
 
-Existing installs keep working in place. To adopt the shorter path now, select the installed copy in **Catalog** and choose **Repair version**; otherwise the next version update adopts it. Shortcuts pointing into an old wrapper need to be repointed once. To remove just one copy, use **Uninstall** on its **Installed** row or from its selected version in **Catalog**.
+Existing installs keep working in place. To adopt the shorter path now, select the installed copy in **Catalog** and choose **Repair version**; otherwise the next version update adopts it. If you made your own shortcut into an old wrapper, repoint it once. To remove just one copy, use **Uninstall** on its **Installed** row or from its selected version in **Catalog**.
+
+### Launching from the applications menu
+
+On Windows, eligible installs get a shortcut in your per-user Start Menu. On Linux, they get a `.desktop` entry in the XDG applications directory (`$XDG_DATA_HOME/applications`, normally `~/.local/share/applications`). **Installed → Launch** requires a known launcher that exists on disk. The hub does not guess which executable to run.
+
+- **Code Repos** uses the same target for **Installed → Launch** and the menu. It prefers a valid `<launch>` in the payload's `metadata.xml`, then uses the exact portable `launch` path declared by the catalog. Passenger IDE already declares that path, so it gets a Windows `.lnk` or Linux `.desktop` entry without a catalog update. If neither source declares a launcher, the package stays installed with a warning, **Launch** is unavailable, and no shortcut is created.
+- **Blender** and **Krita** use the installed launch target, so their unmodified upstream packages get entries without a hub-specific manifest. Other source plugins get no entries unless they [opt in](PluginDocs.md#optional-applications-menu-entry).
+
+Pinned versions and tracked channels get separate entries, as do copies in different install locations. When you open the hub, it also registers eligible older installs whose source is still configured and enabled; no download is needed. Repair refreshes the selected copy's entry; updating a tracked channel refreshes that same entry rather than adding one for every release. Disabling a source leaves its installs and shortcuts in place. Uninstall removes only that copy's hub-owned entry, even if its source is disabled or no longer installed.
 
 ## Mapping custom release filenames
 
@@ -43,7 +52,7 @@ Code Repos still recognizes standard ZIP names such as `win11-x64.zip` in a vers
 }
 ```
 
-URLs may be absolute HTTP(S) addresses or relative to the catalog. A URL string designates a ZIP with root `metadata.xml` and normal package hooks. For an unmodified portable archive, set `launch` to a file path relative to the extracted root; this bypasses metadata and all install, repair, and uninstall hooks. Linux portable targets also accept `.tar.gz` with `launch`. Only the host OS is offered; a different architecture gets a warning, not a block. Keep `packages` (even if empty) in shared catalogs for older hubs that ignore `packageTargets`.
+URLs may be absolute HTTP(S) addresses or relative to the catalog. For an unmodified portable archive, set `launch` to the exact file path relative to the archive root, including any wrapper directory. A valid payload manifest takes precedence over that path, but these mapped portable archives never run install, repair, or uninstall hooks. Legacy metadata-based ZIPs retain their normal validation and hooks: a broken required manifest or failed install/repair hook still fails the operation. Linux targets also accept `.tar.gz`; those archives are always portable, even when only their manifest supplies the launcher. Only the host OS is offered; a different architecture gets a warning, not a block. Keep `packages` (even if empty) in shared catalogs for older hubs that ignore `packageTargets`.
 
 ## Built-in app sources
 

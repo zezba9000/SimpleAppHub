@@ -3,7 +3,6 @@ using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using SimpleAppHub.Plugin;
 using SimpleAppHub.Plugin.Blender;
-using SimpleAppHub.Services;
 
 namespace SimpleAppHub.Tests;
 
@@ -50,7 +49,7 @@ internal static class BlenderSourceTests
         var temp = Directory.CreateTempSubdirectory("SimpleAppHub-blender-").FullName;
         try
         {
-            var installer = new AppInstaller();
+            var installer = TestHost.Installer(temp);
             var installed = await installer.InstallAsync(new InstallRequest(app, releases[0], zip, temp), source);
             Check(installed.LaunchFile == Path.Combine(temp, app.Name, releases[0].Version, "blender.exe") &&
                 File.ReadAllText(installed.LaunchFile) == "fixture" &&
@@ -141,12 +140,12 @@ internal static class BlenderSourceTests
         var root = Directory.CreateTempSubdirectory("SimpleAppHub-blender-beta-");
         try
         {
-            var installer = new AppInstaller();
+            var installer = TestHost.Installer(root.FullName);
             var selected = new[] { stable, betas[1], betas[0] };
             foreach (var v in selected)
                 await installer.InstallAsync(new InstallRequest(app, v, v.Packages[0], root.FullName)
                     { CatalogKey = "plugin:blender" }, source);
-            var installed = new AppInstaller().ListInstalled(root.FullName);
+            var installed = TestHost.Installer(root.FullName).ListInstalled(root.FullName);
             Check(installed.Count == selected.Length && selected.All(v => installed.Any(i =>
                 i.Version == v.Version && i.CatalogKey == "plugin:blender" && i.LaunchFile ==
                 Path.Combine(root.FullName, app.Name, v.Version, "blender.exe") &&

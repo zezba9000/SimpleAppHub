@@ -43,7 +43,7 @@ public partial class CodeReposSource
                         launch = ValidateLaunchPath(value, entryPath + ".launch");
                 }
                 var (uri, name) = ResolvePackage(url, urlPath, baseUri);
-                var format = MappedFormat(name, os, launch, urlPath);
+                var format = MappedFormat(name, os, urlPath);
                 if (!offers.Add((os, arch, uri)))
                     throw Invalid(urlPath, $"duplicate package URL for '{os} {arch}'");
                 // Validate every target before publishing a snapshot, including other OS families.
@@ -63,7 +63,7 @@ public partial class CodeReposSource
     private static JsonElement.ObjectEnumerator ObjectProperties(JsonElement item, string path) =>
         item.ValueKind == JsonValueKind.Object ? item.EnumerateObject() : throw Invalid(path, "expected an object");
 
-    private static PortableArchiveFormat MappedFormat(string name, string os, string? launch, string path)
+    private static PortableArchiveFormat MappedFormat(string name, string os, string path)
     {
         // Inspect only the decoded final URL path segment, never the query or fragment.
         if (name.Any(c => c is '/' or '\\' || char.IsControl(c)))
@@ -72,8 +72,8 @@ public partial class CodeReposSource
             return PortableArchiveFormat.Zip;
         if (name.Length > ".tar.gz".Length && name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase))
         {
-            if (os != "Linux" || launch == null)
-                throw Invalid(path, "tar.gz packages require a Linux target with an explicit launch path");
+            if (os != "Linux")
+                throw Invalid(path, "tar.gz packages require a Linux target");
             return PortableArchiveFormat.TarGz;
         }
         throw Invalid(path, "expected a .zip or portable Linux .tar.gz filename");

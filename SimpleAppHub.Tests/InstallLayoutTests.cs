@@ -9,7 +9,7 @@ internal static class InstallLayoutTests
     public static async Task RunAsync()
     {
         using var f = new HubFixture();
-        var installer = new AppInstaller();
+        var installer = f.NewInstaller();
         async Task<InstallRequest> Blender(string version)
         {
             var request = await f.RequestAsync(version);
@@ -28,7 +28,7 @@ internal static class InstallLayoutTests
         var updated = await installer.UpdateAsync(two, f.Source);
         Check(updated.LaunchFile == aliasTarget && File.ReadAllText(aliasTarget) == "2.0" &&
             Directory.GetDirectories(f.VersionDirectory("latest")).Select(Path.GetFileName).SequenceEqual(["assets"]) &&
-            new AppInstaller().ListInstalled(f.Root).Single() == updated, "Updating changed the shortcut target or left a wrapper.");
+            f.NewInstaller().ListInstalled(f.Root).Single() == updated, "Updating changed the shortcut target or left a wrapper.");
 
         // A pre-flattening marker still launches as recorded; repairing normalizes this pin without touching latest.
         string pin = f.VersionDirectory("1.0");

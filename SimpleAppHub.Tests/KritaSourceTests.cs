@@ -4,7 +4,6 @@ using System.Net;
 using System.Runtime.InteropServices;
 using SimpleAppHub.Plugin;
 using SimpleAppHub.Plugin.Krita;
-using SimpleAppHub.Services;
 
 namespace SimpleAppHub.Tests;
 
@@ -54,11 +53,11 @@ internal static class KritaSourceTests
         var root = Directory.CreateTempSubdirectory("SimpleAppHub-krita-");
         try
         {
-            var installer = new AppInstaller();
+            var installer = TestHost.Installer(root.FullName);
             var installed = await installer.InstallAsync(new InstallRequest(app, releases[0], zip, root.FullName), windows);
             var dir = Path.Combine(root.FullName, app.Name, releases[0].Version);
             Check(installed.LaunchFile == Path.Combine(dir, "bin", "krita.exe") && File.ReadAllText(installed.LaunchFile) == "fixture" &&
-                File.ReadAllText(Path.Combine(dir, "share", "krita", "brush")) == "brush" && new AppInstaller().ListInstalled(root.FullName).Single() == installed,
+                File.ReadAllText(Path.Combine(dir, "share", "krita", "brush")) == "brush" && TestHost.Installer(root.FullName).ListInstalled(root.FullName).Single() == installed,
                 "Only the common Krita wrapper should be removed; bin and share must remain siblings.");
             await installer.UninstallAsync(installed);
         }

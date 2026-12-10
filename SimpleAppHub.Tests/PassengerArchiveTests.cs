@@ -2,7 +2,6 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Text;
 using SimpleAppHub.Plugin;
-using SimpleAppHub.Services;
 
 namespace SimpleAppHub.Tests;
 
@@ -22,7 +21,7 @@ internal static class PassengerArchiveTests
 
     private static async Task LinuxTarAsync(HubFixture f)
     {
-        var installer = new AppInstaller();
+        var installer = f.NewInstaller();
         var original = await f.RequestAsync("1.0");
         InstallRequest Request(string? launch) => original with
         {
@@ -31,9 +30,15 @@ internal static class PassengerArchiveTests
         var request = Request(LinuxLaunch);
         byte[] archive = TarGz("launcher");
         f.SetPackage("1.0", archive);
-        await RejectAsync(() => installer.InstallAsync(Request(null), f.Source));
-        Check(installer.ListInstalled(f.Root).Count == 0, "A tar.gz without a launch path was installed.");
-        var installed = await installer.InstallAsync(request, new DownloadSource(archive));
+        var filesOnly = await installer.InstallAsync(Request(null), f.Source);
+        Check(filesOnly.LaunchFile == "" && filesOnly.MenuWarning != null, "Guessed a launcher for a files-only tar.gz.");
+        await installer.UninstallAsync(filesOnly);
+        f.SetPackage("1.0", TarGz("launcher", manifest: "<metadata><launch>app/Passenger</launch></metadata>"));
+        var manifestOnly = await installer.InstallAsync(Request(null), f.Source);
+        Check(File.ReadAllText(manifestOnly.LaunchFile) == "native fixture", "A manifest-only tar.gz did not use the declared launcher.");
+        await installer.UninstallAsync(manifestOnly);
+        f.SetPackage("1.0", archive);
+        var installed = await installer.InstallAsync(request, new DownloadSource(f.Source, archive));
         var dir = f.VersionDirectory("1.0");
         Check(installed.LaunchFile == Path.Combine(dir, "passenger") && File.ReadAllText(installed.LaunchFile) == "launcher" &&
               File.ReadAllText(Path.Combine(dir, "app", "Passenger")) == "native fixture", "Wrong promoted Linux package layout.");
@@ -59,7 +64,7 @@ internal static class PassengerArchiveTests
         {
             try
             {
-                await installer.RepairAsync(request, new DownloadSource(archive, cancellation), cancellation.Token);
+                await installer.RepairAsync(request, new DownloadSource(f.Source, archive, cancellation), cancellation.Token);
                 throw new InvalidOperationException("Canceled download completed a tar.gz repair.");
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -67,7 +72,7 @@ internal static class PassengerArchiveTests
         Check(File.ReadAllText(installed.LaunchFile) == "launcher", "Canceled tar.gz repair changed the installation.");
         f.SetPackage("1.0", TarGz("repaired"));
         await installer.RepairAsync(request, f.Source);
-        var restarted = new AppInstaller();
+        var restarted = f.NewInstaller();
         var found = restarted.ListInstalled(f.Root).Single();
         Check(found == installed && File.ReadAllText(found.LaunchFile) == "repaired", "Tar.gz repair/rediscovery failed.");
         await restarted.UninstallAsync(found);
@@ -77,7 +82,7 @@ internal static class PassengerArchiveTests
 
     private static async Task MacBundleAsync(HubFixture f)
     {
-        var installer = new AppInstaller();
+        var installer = f.NewInstaller();
         var ordinary = await f.RequestAsync("1.0");
         var portable = ordinary with { Package = ordinary.Package with { PortableLaunchPath = MacLaunch } };
         f.SetPackage("1.0", MacZip()); // Passenger.app is the only item inside the outer wrapper.
@@ -91,7 +96,7 @@ internal static class PassengerArchiveTests
             { Package = portable.Package with { PortableLaunchPath = MacBundle } }, f.Source));
         f.SetPackage("1.0", MacZip(hooks: true));
         await installer.RepairAsync(portable, f.Source);
-        var found = new AppInstaller().ListInstalled(f.Root).Single();
+        var found = f.NewInstaller().ListInstalled(f.Root).Single();
         Check(found == installed && File.Exists(found.LaunchFile), "Repair or rediscovery changed the bundle launch path.");
         await installer.UninstallAsync(found);
         // The published bundles have regular files and directories only. Neither
@@ -103,7 +108,7 @@ internal static class PassengerArchiveTests
             "Bundle lifecycle left an install or work directory.");
     }
 
-    private static byte[] TarGz(string launchText, string? extra = null)
+    private static byte[] TarGz(string launchText, string? extra = null, string? manifest = null)
     {
         using var buffer = new MemoryStream();
         using (var gzip = new GZipStream(buffer, CompressionLevel.Fastest, leaveOpen: true))
@@ -114,6 +119,7 @@ internal static class PassengerArchiveTests
             Write(LinuxLaunch, launchText, Executable);
             Write("passenger/app/Passenger", "native fixture", Executable);
             foreach (var (name, body) in Hooks()) Write("passenger/" + name, body, Executable);
+            if (manifest != null) Write("passenger/metadata.xml", manifest, (UnixFileMode)0x1a4);
             if (extra != null) Write(extra, "invalid", Executable);
 
             void Write(string name, string body, UnixFileMode mode)
@@ -158,10 +164,12 @@ internal static class PassengerArchiveTests
         new[] { "install", "repair", "uninstall" }.SelectMany(action =>
             new[] { (action + ".bat", "@exit /b 71"), (action + ".sh", "exit 71") });
 
-    private sealed class DownloadSource(byte[] bytes, CancellationTokenSource? interruption = null) : IAppSourcePlugin
+    // Replace only the download stream, keeping the real fixture source's identity and menu policy.
+    private sealed class DownloadSource(IAppSourcePlugin source, byte[] bytes, CancellationTokenSource? interruption = null) : IAppSourcePlugin
     {
-        public string Id => "download-fixture";
-        public string Name => Id;
+        public string Id => source.Id;
+        public string Name => source.Name;
+        public AppMenuPolicy MenuPolicy => source.MenuPolicy;
         public Task<IReadOnlyList<AppInfo>> GetCatalogAsync(CancellationToken token) => throw new NotSupportedException();
         public Task<IReadOnlyList<AppVersion>> GetVersionsAsync(AppInfo app, CancellationToken token) => throw new NotSupportedException();
         public Task<Stream> OpenPackageAsync(AppPackage package, CancellationToken token) =>

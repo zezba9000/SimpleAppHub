@@ -34,7 +34,7 @@ internal static class LatestPageTests
             new HubSettings([dead, live], [first, second], first, true)
                 { BlenderEnabled = false, KritaEnabled = false }.Save(settings);
             var downloads = new ConcurrentQueue<string>();
-            MainWindow NewWindow() => new(settings, new Packages(downloads));
+            MainWindow NewWindow() => TestHost.Window(settings, new Packages(downloads));
             var window = NewWindow();
             T Get<T>(string name) where T : Control => window.FindControl<T>(name) ?? throw new Exception($"Missing {name}");
             TabControl Pages() => Get<TabControl>("Pages");

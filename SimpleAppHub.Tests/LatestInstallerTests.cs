@@ -1,5 +1,4 @@
 using SimpleAppHub.Plugin;
-using SimpleAppHub.Services;
 
 namespace SimpleAppHub.Tests;
 
@@ -28,7 +27,7 @@ internal static class LatestInstallerTests
         using var f = new HubFixture();
         var one = Tracked(await f.RequestAsync("1.0"));
         var two = Tracked(await f.RequestAsync("2.0"));
-        var installer = new AppInstaller();
+        var installer = f.NewInstaller();
         await RejectAsync(() => installer.UpdateAsync(one, f.Source)); // Update requires an installed slot.
         var pinned = await installer.InstallAsync(one with { TrackLatest = false }, f.Source);
         var latest = await installer.InstallAsync(one, f.Source);
@@ -39,7 +38,7 @@ internal static class LatestInstallerTests
         Check(!pinned.IsLatest && pinned.FolderName == "1.0" && beta.FolderName == "latest-beta" &&
             beta.LaunchFile == f.Readme("latest-beta") && InstalledApp.LatestFolder(ReleaseChannel.Alpha) == "latest-alpha" &&
             InstalledApp.LatestFolder(ReleaseChannel.Testing) == "latest-testing", "Wrong slot paths.");
-        installer = new AppInstaller();
+        installer = f.NewInstaller();
         Check(installer.ListInstalled(f.Root).ToHashSet().SetEquals([latest, beta, pinned]), "Installation markers did not round-trip.");
 
         f.SetPackage("1.0", []); // An up-to-date slot must not be downloaded or reinstalled.
@@ -97,7 +96,7 @@ internal static class LatestInstallerTests
     {
         using var f = new HubFixture();
         var request = Tracked(await f.RequestAsync("1.0"));
-        var installer = new AppInstaller();
+        var installer = f.NewInstaller();
         var dir = f.VersionDirectory("latest");
         Directory.CreateDirectory(dir);
         File.WriteAllText(f.Readme("latest"), "keep");
@@ -136,7 +135,7 @@ internal static class LatestInstallerTests
     private static async Task KeylessAsync()
     {
         using var f = new HubFixture();
-        var installer = new AppInstaller();
+        var installer = f.NewInstaller();
         var one = Tracked(await f.RequestAsync("1.0"), key: null) with { CatalogKey = null };
         var two = Tracked(await f.RequestAsync("2.0"), key: null) with { CatalogKey = null };
         var original = await installer.InstallAsync(one, f.Source);

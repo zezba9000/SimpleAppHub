@@ -24,7 +24,7 @@ internal static class BuiltInPluginTests
                 { Catalogs = addresses, Roots = new[] { root }, ActiveRoot = root, DefaultCatalogSeeded = true, BlenderEnabled = false }));
             var stalled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             int catalogRequests = 0, cancelled = 0;
-            MainWindow NewWindow() => new(settings, new Handler(async (request, token) =>
+            MainWindow NewWindow() => TestHost.Window(settings, new Handler(async (request, token) =>
             {
                 if (request.RequestUri?.Host != "example.test") return new(HttpStatusCode.ServiceUnavailable);
                 Interlocked.Increment(ref catalogRequests);

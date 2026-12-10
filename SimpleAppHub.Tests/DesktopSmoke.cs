@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -65,7 +66,7 @@ internal static class DesktopSmoke
                 result.Headers.ETag = new EntityTagHeaderValue("\"catalog-1\"");
                 return result;
             }
-            MainWindow NewWindow() => new(settings, new RemoteHandler(Respond));
+            MainWindow NewWindow() => TestHost.Window(settings, new RemoteHandler(Respond));
             var window = NewWindow();
             T Control<T>(string name) where T : Control => window.FindControl<T>(name) ?? throw new Exception($"Missing {name}.");
             void SelectPinned()
@@ -81,8 +82,9 @@ internal static class DesktopSmoke
             }
             async Task Ready()
             {
-                while (!Control<TabControl>("Pages").IsEnabled)
+                while (!Control<TabControl>("Pages").IsEnabled && window.OwnedWindows.Count == 0)
                     await Task.Delay(10, timeout.Token);
+                Check(window.OwnedWindows.Count == 0, $"Unexpected dialog: {window.OwnedWindows.FirstOrDefault()?.Title}");
             }
             void Answer(string label)
             {
@@ -107,6 +109,25 @@ internal static class DesktopSmoke
                 Dispatcher.UIThread.RunJobs();
                 Click("EditCatalog");
                 await Ready();
+            }
+            async Task<(InstalledApp App, string Status)> InstallSelectedAsync()
+            {
+                var package = (AppPackage)Control<ComboBox>("Packages").SelectedItem!;
+                Click("Install");
+                if (package.PlatformWarning != null) Answer("Continue");
+                await Ready();
+                var library = Control<ListBox>("Library");
+                Check(library.ItemCount == 1, "Manifestless installation did not appear in Installed");
+                var installed = (InstalledApp)library.Items[0]!;
+                var status = Control<TextBlock>("Status").Text ?? "";
+                Check(status.StartsWith($"{installed.Name} {installed.Version} is installed.", StringComparison.OrdinalIgnoreCase),
+                    "Manifestless installation did not report success");
+                return (installed, status);
+            }
+            string[] MenuFiles()
+            {
+                string path = TestHost.MenuDirectory(temp);
+                return Directory.Exists(path) ? Directory.GetFiles(path, "*", SearchOption.AllDirectories) : [];
             }
             try
             {
@@ -281,16 +302,42 @@ internal static class DesktopSmoke
                 var apps = Control<ListBox>("Apps");
                 Check(apps.ItemCount == 3, "Results from all catalogs were not combined");
                 Control<TabControl>("Pages").SelectedIndex = 0;
+                apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == first);
+                SelectPinned();
+                var (noLaunch, warningStatus) = await InstallSelectedAsync();
+                string notes = Path.Combine(root, noLaunch.Name, noLaunch.FolderName, "readme.txt");
+                Check(noLaunch.LaunchFile == "" && File.ReadAllText(notes) == "first" && MenuFiles().Length == 0,
+                    "Package without launch information was not installed as files only");
+                Check(noLaunch.MenuWarning is { Length: > 0 } warning && warning.Contains("launch", StringComparison.OrdinalIgnoreCase) &&
+                    warningStatus.Contains(warning), "Status did not explain the missing launch information");
+                Control<TabControl>("Pages").SelectedIndex = 1;
+                var launchNotice = Control<TextBlock>("InstalledMenuWarning");
+                Check(!Control<Button>("Launch").IsEnabled && launchNotice.IsEffectivelyVisible && launchNotice.Text == noLaunch.MenuWarning,
+                    "Installed did not explain why Launch is unavailable for a package with no declared target");
+                Click("Uninstall");
+                Answer("Uninstall");
+                await Ready();
+                Check(!File.Exists(notes), "Could not remove the files-only package from Installed");
+                Control<TabControl>("Pages").SelectedIndex = 0;
                 apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == second);
                 SelectPinned();
                 var mapped = (AppPackage)Control<ComboBox>("Packages").SelectedItem!;
                 Check(mapped.FileName == "SharedApp-portable.zip" && mapped.TargetLabel != null && mapped.DisplayName.Contains("x64"),
                     "Package picker lost the mapped target or the upstream filename");
-                Click("Install");
-                if (window.OwnedWindows.Count > 0) Answer("Continue");
+                var (installed, status) = await InstallSelectedAsync();
+                Check(installed.MenuWarning == null && !status.Contains("manifest", StringComparison.OrdinalIgnoreCase),
+                    "A known catalog launcher produced a missing-manifest warning");
+                if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
+                    Check(MenuFiles() is [var entry] && Path.GetExtension(entry) == (OperatingSystem.IsWindows() ? ".lnk" : ".desktop"),
+                        "A known catalog launcher did not create its application menu entry");
+                Control<TabControl>("Pages").SelectedIndex = 1;
+                Check(!launchNotice.IsVisible, "Installed kept the previous package's warning for a valid catalog launcher");
+                Click("Launch");
                 await Ready();
-                var installed = Control<ListBox>("Library").Items.Cast<InstalledApp>().Single();
-                Check(File.ReadAllText(installed.LaunchFile) == "second", "Package came from the wrong catalog");
+                Check(Control<TextBlock>("Status").Text == $"Opened {installed.Name} {installed.Version}.", "Installed → Launch failed");
+                string launchMark = Path.Combine(root, installed.Name, installed.FolderName, "launched-second");
+                while (!Directory.Exists(launchMark)) await Task.Delay(10, timeout.Token);
+                Control<TabControl>("Pages").SelectedIndex = 0;
                 apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == first);
                 SelectPinned();
                 Check(!Control<Button>("Install").IsEnabled && !Control<Button>("Repair").IsEnabled, "Duplicate app ID claimed another catalog's install");
@@ -397,15 +444,24 @@ internal static class DesktopSmoke
         object release;
         if (label == "second")
         {
-            const string asset = "SharedApp-portable.zip", launch = "app/readme.txt";
-            File.WriteAllBytes(Path.Combine(directory, asset), HubFixture.Zip((launch, label)));
+            // A Passenger-style mapped launcher without metadata.xml. Its only effect on launch
+            // is an observable marker in the version directory; no GUI application is opened.
+            const string asset = "SharedApp-portable.zip";
+            string launch = OperatingSystem.IsWindows() ? "app/launch.cmd" : "app/launch.sh";
+            using (var zip = ZipFile.Open(Path.Combine(directory, asset), ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry(launch);
+                entry.ExternalAttributes = unchecked((int)0x81ed0000); // Regular file, 0755.
+                using var script = new StreamWriter(entry.Open());
+                script.Write((OperatingSystem.IsWindows() ? "@echo off\r\n" : "#!/bin/sh\n") + $"mkdir launched-{label}\n");
+            }
             release = new { version = "1.0", channel = "Release", packages = Array.Empty<string>(),
                 packageTargets = new Dictionary<string, object> { [os] = new { x64 = new { url = asset, launch } } } };
         }
         else
         {
             string asset = $"{os}X-x64.zip";
-            File.WriteAllBytes(Path.Combine(directory, asset), HubFixture.PortableZip(label));
+            File.WriteAllBytes(Path.Combine(directory, asset), HubFixture.Zip(("readme.txt", label)));
             release = new { version = "1.0", channel = "Release", packages = new[] { asset } };
         }
         string path = Path.Combine(directory, "catalog.json");

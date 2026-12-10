@@ -21,10 +21,10 @@ internal static class PublishedCatalogSmoke
         var root = Directory.CreateTempSubdirectory("SimpleAppHub-published-");
         try
         {
-            var installer = new AppInstaller();
+            var installer = TestHost.Installer(root.FullName);
             Console.WriteLine($"Installing {app.Name} {version.Version} from {package.DownloadUri}");
             var installed = await installer.InstallAsync(new InstallRequest(app, version, package, root.FullName), source);
-            if (!File.Exists(installed.LaunchFile) || !new AppInstaller().ListInstalled(root.FullName).Contains(installed))
+            if (!File.Exists(installed.LaunchFile) || !TestHost.Installer(root.FullName).ListInstalled(root.FullName).Contains(installed))
                 throw new InvalidDataException("The published package was not installed or rediscovered.");
             if (OperatingSystem.IsWindows())
                 await VerifyWindowsLaunchAsync(installed.LaunchFile);

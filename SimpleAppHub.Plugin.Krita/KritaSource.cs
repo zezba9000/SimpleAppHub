@@ -31,6 +31,7 @@ public sealed partial class KritaSource : IAppSourcePlugin, IPluginSettings
 
     public string Id => "krita";
     public string Name => "Krita";
+    public AppMenuPolicy MenuPolicy => AppMenuPolicy.InstalledLauncher;
     public IReadOnlyList<PluginSetting> Settings => [];
     public void ApplySettings(IReadOnlyDictionary<string, string> values) { }
 

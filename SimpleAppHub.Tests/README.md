@@ -21,7 +21,7 @@ The runner references the desktop app and uses Avalonia's headless backend for t
 - Private HTTP catalog caching across restarts: fresh reads without a request, conditional reloads, changed content, cache directives, and offline/error recovery.
 - Portable installation, side-by-side update, recovery of a missing launch file, discovery in a separate process, and individual version removal.
 - Stable shortcut paths across releases with different archive wrappers; repair of an older nested installation; preservation of sibling directories and macOS bundles.
-- Rejection of missing metadata, corrupt ZIPs, and a missing launch target; preservation of the old version and successful retries with corrected packages.
+- Rollback for broken required metadata, corrupt ZIPs, and failed package hooks; preservation of the old version and successful retries with corrected packages.
 - Preservation of unrelated files, including an unmanaged directory that collides with an install destination.
 - Host-native install and uninstall scripts that write markers only in the temporary fixture.
 - Bundled catalog search and channel filters, both compatibility dialog choices, install/repair/uninstall via the window, rediscovery after reopening, and saved install locations.

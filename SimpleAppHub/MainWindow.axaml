@@ -117,10 +117,12 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
                         <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Padding="0,12,0,0">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
                                 <Button x:Name="Launch" Content="Launch" />
-                                <Button x:Name="Uninstall" Content="Uninstall version" />
-                            </StackPanel>
+                                <Button Grid.Column="1" x:Name="Uninstall" Content="Uninstall version" />
+                                <TextBlock Grid.Column="2" x:Name="InstalledMenuWarning" Classes="secondary"
+                                           IsVisible="False" VerticalAlignment="Center" />
+                            </Grid>
                         </Border>
                     </Grid>
                 </Border>

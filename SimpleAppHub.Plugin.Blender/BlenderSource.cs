@@ -33,6 +33,7 @@ public sealed partial class BlenderSource : IAppSourcePlugin, IPluginSettings
 
     public string Id => "blender";
     public string Name => "Blender";
+    public AppMenuPolicy MenuPolicy => AppMenuPolicy.InstalledLauncher;
     public IReadOnlyList<PluginSetting> Settings => [];
     public void ApplySettings(IReadOnlyDictionary<string, string> values) { }
 

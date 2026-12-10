@@ -80,9 +80,10 @@ public partial class MainWindow
                     // A change of display name in the catalog must not move an existing installation.
                     var request = new InstallRequest(app with { Name = installed.Name }, version, package, installed.Root)
                         { CatalogKey = feed.Key, TrackLatest = true };
-                    await _installer.UpdateAsync(request, feed.Source, token);
+                    var result = await _installer.UpdateAsync(request, feed.Source, token);
                     updated++;
                     singleResult = $"Updated {installed.Name} to {version.Version}.";
+                    if (result.MenuWarning is { } warningNote) problems.Add($"{installed.Name}: {warningNote}");
                 }
                 catch (Exception ex) when (!token.IsCancellationRequested)
                 {

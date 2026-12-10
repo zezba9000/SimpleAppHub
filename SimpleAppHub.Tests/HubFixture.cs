@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using SimpleAppHub.Plugin;
 using SimpleAppHub.Plugin.CodeRepos;
+using SimpleAppHub.Services;
 
 namespace SimpleAppHub.Tests;
 
@@ -17,6 +18,7 @@ internal sealed class HubFixture : IDisposable
     public const string Metadata = "<metadata><launch>readme.txt</launch></metadata>";
     public string DirectoryPath { get; } = Directory.CreateTempSubdirectory("SimpleAppHub-tests-").FullName;
     public string Root => Path.Combine(DirectoryPath, "apps");
+    public AppInstaller NewInstaller() => TestHost.Installer(DirectoryPath);
     public string NativePackage { get; }
     public string OtherArchPackage { get; }
     public IAppSourcePlugin Source { get; }

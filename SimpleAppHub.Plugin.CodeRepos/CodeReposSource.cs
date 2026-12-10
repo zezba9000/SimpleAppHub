@@ -1,19 +1,23 @@
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using SimpleAppHub.Plugin;
 
 namespace SimpleAppHub.Plugin.CodeRepos;
 
-public class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSourcePlugin
+public partial class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSourcePlugin
 {
     private sealed record Snapshot(IReadOnlyList<AppInfo> Apps, Dictionary<string, IReadOnlyList<AppVersion>> Versions);
 
     private readonly HttpClient _client = client ?? throw new ArgumentNullException(nameof(client));
     private readonly Uri _catalogUri = ValidateCatalogUri(catalogUri);
+    private readonly PackageHost _host = PackageHost.Current;
     private readonly CatalogHttpCache? _cache;
     private readonly SemaphoreSlim _refresh = new(1, 1);
     private volatile Snapshot? _snapshot;
     private static readonly JsonDocumentOptions JsonOptions = new() { AllowDuplicateProperties = false };
+
+    internal CodeReposSource(HttpClient client, Uri catalogUri, PackageHost host) : this(client, catalogUri) => _host = host;
 
     /// <summary>Enables the per-user catalog cache for a public feed. Pass the transport's cookie jar if cookies are enabled.</summary>
     public CodeReposSource(HttpClient client, Uri catalogUri, string cacheDirectory, TimeProvider? clock = null,
@@ -152,28 +156,40 @@ public class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSourcePlug
     private IReadOnlyList<AppPackage> ParsePackages(JsonElement version, string versionPath, CancellationToken token)
     {
         var packages = new List<AppPackage>();
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var index = 0;
-        foreach (var item in ArrayProperty(version, "packages", versionPath))
+        var offers = new HashSet<(string OS, Architecture Arch, Uri Uri)>();
+        var hasTargets = version.TryGetProperty("packageTargets", out var targets);
+        if (!hasTargets || version.TryGetProperty("packages", out _))
         {
-            token.ThrowIfCancellationRequested();
-            var path = $"{versionPath}.packages[{index++}]";
-            var reference = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
-            if (string.IsNullOrWhiteSpace(reference) || reference.Contains('\\') || reference.Any(char.IsControl) ||
-                !Uri.TryCreate(_catalogUri, reference, out var uri))
-                throw Invalid(path, "expected a package URI or a relative URL path");
-            if (!IsHttp(uri))
-                GetLocalPackagePath(uri, path);
-            var fileName = Uri.UnescapeDataString(uri.Segments[^1]);
-            var availability = PackageTarget.Classify(fileName, out var warning);
-            if (availability == PackageAvailability.Unrecognized)
-                continue;
-            if (!names.Add(fileName))
-                throw Invalid(path, $"duplicate package filename '{fileName}'");
-            if (availability == PackageAvailability.HostOS)
-                packages.Add(new AppPackage(fileName, uri, warning));
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var index = 0;
+            foreach (var item in ArrayProperty(version, "packages", versionPath))
+            {
+                token.ThrowIfCancellationRequested();
+                var path = $"{versionPath}.packages[{index++}]";
+                var (uri, fileName) = ResolvePackage(item, path, _catalogUri);
+                var target = PackageTarget.FromAssetName(fileName);
+                if (target == null) continue;
+                if (!names.Add(fileName))
+                    throw Invalid(path, $"duplicate package filename '{fileName}'");
+                offers.Add((target.OS, target.Architecture, uri));
+                if (target.OS == _host.OS)
+                    packages.Add(new AppPackage(fileName, uri, target.WarningOn(_host)));
+            }
         }
+        if (hasTargets)
+            AddPackageTargets(targets, versionPath + ".packageTargets", packages, offers, token);
         return packages.AsReadOnly();
+    }
+
+    private (Uri Uri, string FileName) ResolvePackage(JsonElement value, string path, Uri baseUri)
+    {
+        var reference = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        if (string.IsNullOrWhiteSpace(reference) || reference.Contains('\\') || reference.Any(char.IsControl) ||
+            !Uri.TryCreate(baseUri, reference, out var uri))
+            throw Invalid(path, "expected a package URI or a relative URL path");
+        if (!IsHttp(uri))
+            GetLocalPackagePath(uri, path);
+        return (uri, Uri.UnescapeDataString(uri.Segments[^1]));
     }
 
     private string CatalogDirectory => Path.GetDirectoryName(Path.GetFullPath(_catalogUri.LocalPath))!;

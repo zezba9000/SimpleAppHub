@@ -76,7 +76,7 @@
                                 <TextBlock Text="Channel" /><TextBlock Grid.Column="1" Text="Version" /><TextBlock Grid.Column="2" Text="Package" />
                                 <ComboBox Grid.Row="1" x:Name="Channels" />
                                 <ComboBox Grid.Row="1" Grid.Column="1" x:Name="Versions" HorizontalAlignment="Stretch" DisplayMemberBinding="{ReflectionBinding Version}" />
-                                <ComboBox Grid.Row="1" Grid.Column="2" x:Name="Packages" HorizontalAlignment="Stretch" DisplayMemberBinding="{ReflectionBinding FileName}" />
+                                <ComboBox Grid.Row="1" Grid.Column="2" x:Name="Packages" HorizontalAlignment="Stretch" DisplayMemberBinding="{ReflectionBinding DisplayName}" />
                             </Grid>
                             <TextBlock x:Name="PackageNote" Classes="secondary" />
                             <StackPanel Orientation="Horizontal" Spacing="8">

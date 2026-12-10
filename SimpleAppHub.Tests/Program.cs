@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using SimpleAppHub.Plugin;
 using SimpleAppHub.Plugin.Blender;
+using SimpleAppHub.Plugin.CodeRepos;
 using SimpleAppHub.Plugin.Krita;
 using SimpleAppHub.Services;
 
@@ -24,6 +25,18 @@ internal static class Program
             try { await PublishedCatalogSmoke.RunAsync(); return 0; }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
         }
+        if (args is ["--verify-passenger"] or ["--verify-passenger", _])
+        {
+            try
+            {
+                using var client = new HttpClient();
+                var uri = args.Length == 1 ? HubSettings.DefaultCatalog : HubSettings.ParseCatalog(args[1]);
+                var feed = new CatalogFeed(uri, () => new CodeReposSource(client, uri));
+                await PublishedPortableSmoke.RunAsync(feed.Source, ReleaseChannel.Release, "zaneris.passenger", feed.Key);
+                return 0;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
         if (args is ["--verify-discovery", var root, .. var versions])
         {
             try { ExpectVersions(new AppInstaller(), root, versions); return 0; }
@@ -34,6 +47,8 @@ internal static class Program
             ("Catalog, release order, package download and platform warnings", CatalogAsync),
             ("Persistent HTTP catalog cache, freshness, revalidation and fallback", CatalogCacheTests.RunAsync),
             ("Host OS families, aliases and releases without host builds", CatalogHostFamilyAsync),
+            ("Explicit catalog platform and architecture mappings", PackageMappingTests.RunAsync),
+            ("Portable Passenger archive extraction and lifecycle", PassengerArchiveTests.RunAsync),
             ("Blender portable releases and platform selection", BlenderSourceTests.RunAsync),
             ("Blender channel switching with an outstanding release lookup", BlenderChannelPageTests.RunAsync),
             ("Krita portable builds, version discovery and platform selection", KritaSourceTests.RunAsync),

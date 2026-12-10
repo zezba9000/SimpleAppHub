@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="SimpleAppHub.Tests" />
     <ProjectReference Include="..\SimpleAppHub.Plugin\SimpleAppHub.Plugin.csproj" />
   </ItemGroup>
 

@@ -62,12 +62,12 @@ Package scripts run as the current user, in the installed version directory. Use
 - An install request carries its own root. Persisting a root preference per app is a later milestone.
 
 ### Package Format (CodeRepos)
-- Releases are `.zip` files.
+- Standard releases are `.zip` files. For custom names a version can add `packageTargets` keyed by platform and architecture, e.g. `win` → `x64` → `{ "url": "upstream.zip", "launch": "bin/app.exe" }`. Mapped portable Linux `.tar.gz` packages need an explicit `launch`; see [the catalog schema example](README.md#mapping-custom-release-filenames).
 - Platform naming:
   - Specific: `win11-x64.zip`, `win11-x86.zip`, `linux-x64.zip`, etc.
   - Generic (any OS version): `winX-x64.zip`, `linuxX-x64.zip`, etc.
 - Offer only packages for the current OS family. Within that family, keep all published architectures visible; warn on a mismatched architecture or OS version and allow the user to proceed or cancel.
-- Every zip **must** contain a `metadata.xml` defining:
+- Every ZIP without an explicit portable launch target **must** contain a `metadata.xml` defining:
   - Launch file/script
   - Optional description and other metadata
 - In this implementation, place `metadata.xml` at the zip root; for example, `<metadata><launch>bin/app.exe</launch></metadata>`. The launch path is relative to the version folder.

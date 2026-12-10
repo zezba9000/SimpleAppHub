@@ -13,6 +13,7 @@ The default build uses a sibling [SimpleUpdate](https://github.com/zezba9000/Sim
 The runner references the desktop app and uses Avalonia's headless backend for the window checks. Once packages are restored, all scenarios run offline. They use isolated temporary locations and settings; the HTTP source checks serve fixture bytes through an in-process handler.
 
 - Catalog fields, release order and channels, relative download URLs, exact download bytes, OS-family filtering, and nonblocking architecture/version mismatches.
+- Explicit OS/architecture mappings for nonstandard filenames alongside legacy `packages`, portable launch targets, and Linux tar/gzip packages.
 - Blender's stable archive and beta build feeds, channel filtering, exclusion of installers, and portable archive installation.
 - Krita's KDE listings, portable Windows ZIP and Linux AppImage selection, and the single-file AppImage lifecycle.
 - Built-in plugins cannot be removed. Disabling them persists across restarts without losing JSON catalogs, settings or installed apps.
@@ -36,3 +37,5 @@ Run `python3 -B tools/test_publish_to_github.py` (`py -3 -B tools/test_publish_t
 On a supported Windows or Linux host, `dotnet run --project SimpleAppHub.Tests -- --verify-blender` downloads the current native portable Blender release (hundreds of MB), installs it in a temporary folder, verifies the version and launch path from the hub's on-disk install record, then uninstalls it. Append `beta` to exercise the newest available native beta instead. Neither check launches Blender. Linux requires XZ Utils for extraction.
 
 Use `dotnet run --project SimpleAppHub.Tests -- --verify-krita` (or `--verify-krita beta`) for the same check against KDE's real Krita packages. It does not launch Krita or run an installer.
+
+`dotnet run --project SimpleAppHub.Tests -- --verify-passenger` uses the public Code Repos catalog to install, rediscover, and remove the native Passenger IDE portable build without running it. To verify a catalog edit before publishing, append its absolute JSON file path.

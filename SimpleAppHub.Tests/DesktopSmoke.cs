@@ -275,6 +275,9 @@ internal static class DesktopSmoke
                 Check(apps.ItemCount == 3, "Results from all catalogs were not combined");
                 Control<TabControl>("Pages").SelectedIndex = 0;
                 apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == second);
+                var mapped = (AppPackage)Control<ComboBox>("Packages").SelectedItem!;
+                Check(mapped.FileName == "SharedApp-portable.zip" && mapped.TargetLabel != null && mapped.DisplayName.Contains("x64"),
+                    "Package picker lost the mapped target or the upstream filename");
                 Click("Install");
                 if (window.OwnedWindows.Count > 0) Answer("Continue");
                 await Ready();
@@ -381,14 +384,26 @@ internal static class DesktopSmoke
     {
         string directory = Directory.CreateDirectory(Path.Combine(temp, label)).FullName;
         var os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsLinux() ? "linux" : "macos";
-        string asset = $"{os}X-x64.zip";
-        File.WriteAllBytes(Path.Combine(directory, asset), HubFixture.PortableZip(label));
+        object release;
+        if (label == "second")
+        {
+            const string asset = "SharedApp-portable.zip", launch = "app/readme.txt";
+            File.WriteAllBytes(Path.Combine(directory, asset), HubFixture.Zip((launch, label)));
+            release = new { version = "1.0", channel = "Release", packages = Array.Empty<string>(),
+                packageTargets = new Dictionary<string, object> { [os] = new { x64 = new { url = asset, launch } } } };
+        }
+        else
+        {
+            string asset = $"{os}X-x64.zip";
+            File.WriteAllBytes(Path.Combine(directory, asset), HubFixture.PortableZip(label));
+            release = new { version = "1.0", channel = "Release", packages = new[] { asset } };
+        }
         string path = Path.Combine(directory, "catalog.json");
         File.WriteAllText(path, JsonSerializer.Serialize(new
         {
             apps = new[] { new { id = "shared.id", name = "Shared App", publisher = label, category = "Examples",
                 description = "", repository = "https://github.com/example/app",
-                versions = new[] { new { version = "1.0", channel = "Release", packages = new[] { asset } } } } }
+                versions = new[] { release } } }
         }));
         return path;
     }

@@ -65,6 +65,7 @@ public sealed class AppInstaller : IAppInstaller
         {
             PortableArchiveFormat.Zip => path == null ? null : RelativePath(path),
             PortableArchiveFormat.TarXz => RelativePath(path ?? throw new InvalidDataException("A portable tar.xz package needs an explicit launch path.")),
+            PortableArchiveFormat.TarGz => RelativePath(path ?? throw new InvalidDataException("A portable tar.gz package needs an explicit launch path.")),
             PortableArchiveFormat.AppImage => AppImageFileName(path),
             _ => throw new InvalidDataException($"Unsupported package format: {format}.")
         };
@@ -90,6 +91,8 @@ public sealed class AppInstaller : IAppInstaller
                         await WriteAppImageAsync(stream, stage, portableLaunch!, token);
                     else if (format == PortableArchiveFormat.TarXz)
                         await TarXzArchive.ExtractAsync(stream, work, stage, token);
+                    else if (format == PortableArchiveFormat.TarGz)
+                        await TarGzArchive.ExtractAsync(stream, work, stage, token);
                     else
                         await ExtractZipAsync(stream, work, stage, portableLaunch != null, token);
                 }

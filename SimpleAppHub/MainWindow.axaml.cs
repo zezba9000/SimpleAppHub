@@ -88,7 +88,7 @@ public partial class MainWindow : Window
                 .Append(RefreshInstalledAsync()));
         });
         Status.Text = string.Join("  ", new[] { settingsError, Status.Text }.Where(s => !string.IsNullOrEmpty(s)));
-        // A slow remote must not hold the sample, installed library or Settings hostage.
+        // Remote loading continues with the local catalogs, library and Settings already usable.
         await Task.WhenAll(_feeds.Where(f => !f.Address.IsFile).ToArray().Select(LoadConfiguredFeedAsync));
     }
 
@@ -104,7 +104,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private CatalogFeed CreateFeed(Uri address) => new(address, new CodeReposSource(_client, address));
+    private CatalogFeed CreateFeed(Uri address) => new(address, () => new CodeReposSource(_client, address));
 
     private async Task LoadConfiguredFeedAsync(CatalogFeed feed)
     {

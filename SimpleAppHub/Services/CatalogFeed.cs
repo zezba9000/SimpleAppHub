@@ -10,10 +10,12 @@ internal sealed class CatalogApp(AppInfo app, CatalogFeed feed)
     public CatalogFeed Feed { get; } = feed;
 }
 
-internal sealed class CatalogFeed(Uri address, IAppSourcePlugin source)
+internal sealed class CatalogFeed(Uri address, Func<IAppSourcePlugin> createSource)
 {
+    // Validate the source on load so an unsupported saved address can still be edited or removed.
+    private readonly Lazy<IAppSourcePlugin> _source = new(createSource);
     public Uri Address { get; } = address;
-    public IAppSourcePlugin Source { get; } = source;
+    public IAppSourcePlugin Source => _source.Value;
     public bool IsSample => HubSettings.SameCatalog(Address, HubSettings.SampleCatalog);
     public string AddressText => Address.IsFile ? Address.LocalPath : Address.AbsoluteUri;
     public string Label => IsSample ? "Bundled sample" :
@@ -30,8 +32,8 @@ internal sealed class CatalogFeed(Uri address, IAppSourcePlugin source)
 
     public async Task ReloadAsync()
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        var apps = await Source.GetCatalogAsync(timeout.Token);
+        using var timeout = Address.IsFile ? null : new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var apps = await Source.GetCatalogAsync(timeout?.Token ?? default);
         Apps = apps.Select(app => new CatalogApp(app, this)).ToArray();
     }
 

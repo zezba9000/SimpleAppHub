@@ -22,7 +22,9 @@ The version picker defaults to **latest** for the selected channel. Choose it to
 
 The **Installed** tab shows the actual installed version. Click **Update** next to a `latest` install to update just that copy, or **Update All Apps** at the bottom right to check all tracked copies across your configured install locations. Both buttons refresh the original source and keep the selected channel and package target. Pinned versions are left alone. If a source is unavailable or a package fails to install, the previous copy stays in place and the other apps are still checked.
 
-Tracked releases live in `<root>/<app>/latest/`; other channels use `latest-beta/`, `latest-alpha/` or `latest-testing/`. Updating replaces the contents of that folder, so the launch path uses the same install folder after an update.
+Tracked releases live in `<root>/<app>/latest/`; other channels use `latest-beta/`, `latest-alpha/` or `latest-testing/`. The installer strips enclosing directories that contain only another directory. For example, `blender-5.3/app/blender.exe` becomes `Blender/latest/blender.exe`, so a shortcut to that file still works when the next archive changes the wrapper name. Files alongside folders, sibling directories such as `bin` and `lib`, and macOS `.app` bundles keep their layout.
+
+Existing installs keep working in place. To adopt the shorter path now, select the installed copy in **Catalog** and choose **Repair version**; otherwise the next version update adopts it. Shortcuts pointing into an old wrapper need to be repointed once. To remove just one copy, use **Uninstall** on its **Installed** row or from its selected version in **Catalog**.
 
 ## Mapping custom release filenames
 

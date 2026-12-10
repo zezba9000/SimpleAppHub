@@ -105,8 +105,12 @@ public sealed class AppInstaller : IAppInstaller
                     else
                         await ExtractZipAsync(stream, work, stage, portableLaunch != null, token);
                 }
-                if (portableLaunch != null) RequireLaunchFile(stage, portableLaunch);
-                else _ = ReadLaunch(stage); // Legacy hooks may create the launch target.
+                // Catalog launch paths refer to the unmodified archive. Move just the
+                // payload into the live slot, recording the launch path relative to that slot.
+                var archiveLaunch = portableLaunch == null ? null : RequireLaunchFile(stage, portableLaunch);
+                stage = PayloadRoot(stage, token);
+                if (archiveLaunch != null) portableLaunch = RelativePath(Path.GetRelativePath(stage, archiveLaunch));
+                else _ = ReadLaunch(stage); // Metadata and hooks are relative to the payload root.
                 token.ThrowIfCancellationRequested();
                 if (CheckDestination() != previous)
                     throw new IOException($"The installation at '{dir}' changed during the download.");

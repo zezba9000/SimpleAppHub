@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using SimpleAppHub.Plugin;
 using SimpleAppHub.Plugin.CodeRepos;
@@ -72,7 +73,8 @@ public partial class MainWindow : Window
         Repair.Click += async (_, _) => await ManageAsync(Operation.Repair);
         Update.Click += async (_, _) => await ManageAsync(Operation.Update);
         UpdateAllApps.Click += async (_, _) => await RunAsync(() => UpdateTrackedAsync());
-        Uninstall.Click += async (_, _) => await RunAsync(UninstallAsync);
+        Uninstall.Click += async (_, _) => await UninstallAsync(Library.SelectedItem as InstalledApp);
+        CatalogUninstall.Click += async (_, _) => await UninstallAsync(CatalogUninstallTarget());
         Launch.Click += async (_, _) => await RunAsync(LaunchAsync);
         CatalogList.SelectionChanged += (_, _) =>
         {
@@ -371,8 +373,16 @@ public partial class MainWindow : Window
     private IEnumerable<InstalledApp> InstallsFor(CatalogApp entry) => _installed.Where(i => i.AppId == entry.App.Id &&
         (i.CatalogKey == entry.Feed.Key || (!i.IsLatest && i.CatalogKey == null && HubSettings.PathComparer.Equals(i.Name, entry.App.Name))));
 
-    private InstalledApp? SelectedSlot(CatalogApp entry) => InstallsFor(entry).FirstOrDefault(i =>
-        LatestSelected ? i.TrackedChannel == SelectedRelease?.Channel : !i.IsLatest && i.Version == SelectedRelease?.Version);
+    private IEnumerable<InstalledApp> SelectedSlots(CatalogApp entry) => SelectedRelease is not { } release ? [] :
+        InstallsFor(entry).Where(i => HubSettings.PathComparer.Equals(i.Root, _settings.ActiveRoot) &&
+            (LatestSelected ? i.TrackedChannel == release.Channel : !i.IsLatest && i.Version == release.Version));
+
+    private InstalledApp? SelectedSlot(CatalogApp entry) => SelectedSlots(entry).FirstOrDefault();
+
+    // A legacy pin without a catalog key can still be repaired by name, but only Installed can
+    // unambiguously remove it. Never guess between two matching installations after an app rename.
+    private InstalledApp? CatalogUninstallTarget() => Apps.SelectedItem is CatalogApp entry &&
+        SelectedSlots(entry).Where(i => i.CatalogKey == entry.Feed.Key).Take(2).ToArray() is [var app] ? app : null;
 
     private (AppVersion Version, AppPackage Package)? TrackedRepair(InstalledApp slot) =>
         _availableVersions.FirstOrDefault(v => v.Version == slot.Version && v.Channel == slot.TrackedChannel) is { } version &&
@@ -389,6 +399,7 @@ public partial class MainWindow : Window
         bool occupied = Occupied(LatestSelected && version != null ? InstalledApp.LatestFolder(version.Channel) : version?.Version);
         Install.IsEnabled = package != null && slot == null && !occupied;
         Repair.IsEnabled = slot != null && (slot.IsLatest ? TrackedRepair(slot) != null : package != null);
+        CatalogUninstall.IsVisible = CatalogUninstallTarget() != null;
         var newest = _availableVersions.FirstOrDefault();
         Update.IsEnabled = LatestSelected ? slot != null : entry != null && newest != null && InstallsFor(entry).Any(i => !i.IsLatest)
             && !Occupied(newest.Version);
@@ -468,14 +479,27 @@ public partial class MainWindow : Window
         else RefreshActions();
     }
 
-    private async Task UninstallAsync()
+    private async void UninstallInstalled_Click(object? sender, RoutedEventArgs e)
     {
-        if (Library.SelectedItem is not InstalledApp app) return;
-        var label = app.IsLatest ? $"{app.FolderName} ({app.Version})" : app.Version;
-        if (!await ConfirmAsync("Uninstall version", $"Remove {app.Name} {label} from {app.Root}?", "Uninstall")) return;
-        try { await _installer.UninstallAsync(app); }
-        finally { await RefreshInstalledAsync(); }
-        Status.Text = $"Removed {app.Name} {app.Version}.";
+        if (sender is Button { DataContext: InstalledApp app }) await UninstallAsync(app);
+    }
+
+    private Task UninstallAsync(InstalledApp? app)
+    {
+        if (app == null) return Task.CompletedTask;
+        return RunAsync(async () =>
+        {
+            string label = app.IsLatest ? $"{app.FolderName} ({app.Version})" : $"{app.Version} (pinned)";
+            string target = $"{app.Name} {label} from {app.Root}";
+            if (!await ConfirmAsync("Uninstall version", $"Remove {target}?", "Uninstall"))
+            {
+                Status.Text = $"Canceled removal of {target}.";
+                return;
+            }
+            try { await _installer.UninstallAsync(app); }
+            finally { await RefreshInstalledAsync(); }
+            Status.Text = $"Removed {target}.";
+        });
     }
 
     private Task LaunchAsync()

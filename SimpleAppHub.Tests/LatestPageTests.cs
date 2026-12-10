@@ -2,8 +2,10 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using SimpleAppHub.Plugin;
@@ -58,12 +60,16 @@ internal static class LatestPageTests
                 await Ready();
                 Check(HubSettings.Load(settings).ActiveRoot == root, $"Did not select root {root}");
             }
-            async Task InstallDefault(string catalog, string name, ReleaseChannel channel)
+            void SelectCatalog(string catalog, string name, ReleaseChannel channel)
             {
                 Pages().SelectedIndex = 0;
                 var apps = Get<ListBox>("Apps");
                 apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == catalog && e.App.Name == name);
                 Get<ComboBox>("Channels").SelectedItem = channel;
+            }
+            async Task InstallDefault(string catalog, string name, ReleaseChannel channel)
+            {
+                SelectCatalog(catalog, name, channel);
                 var versions = Get<ComboBox>("Versions");
                 Check(versions.SelectedIndex == 0 && versions.SelectedItem is AppVersion { Version: "latest" } v && v.Channel == channel
                     && versions.Items.Cast<AppVersion>().Select(v => v.Version).SequenceEqual(["latest", "1.0"]),
@@ -72,10 +78,32 @@ internal static class LatestPageTests
             }
             InstalledApp Row(string name, bool tracked) =>
                 Library().Items.Cast<InstalledApp>().Single(i => i.Name == name && i.IsLatest == tracked);
-            Button RowUpdate(InstalledApp row)
+            Button RowButton(InstalledApp row, string action)
             {
                 window.UpdateLayout();
-                return Library().GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Update") && Equals(b.DataContext, row));
+                return Library().GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, action) && Equals(b.DataContext, row));
+            }
+            async Task Remove(Button button, InstalledApp row, bool confirm)
+            {
+                window.UpdateLayout();
+                Check(button.IsEffectivelyEnabled && button.IsEffectivelyVisible, "Uninstall is not available");
+                if (confirm)
+                {
+                    var center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+                    window.MouseDown(center, MouseButton.Left);
+                    window.MouseUp(center, MouseButton.Left);
+                }
+                else // Activate the row button without allowing pointer selection to choose the target.
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var dialog = window.OwnedWindows.Single();
+                string slot = row.IsLatest ? $"{row.FolderName} ({row.Version})" : $"{row.Version} (pinned)";
+                string target = $"{row.Name} {slot} from {row.Root}";
+                Check(dialog.GetVisualDescendants().OfType<TextBlock>().Any(b => b.Text?.Contains(target) == true),
+                    $"Confirmation did not identify {target}");
+                dialog.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, confirm ? "Uninstall" : "Cancel"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Ready();
+                Check(Status().Contains(target) && Status().StartsWith(confirm ? "Removed" : "Canceled"), "Incorrect uninstall status");
             }
             string CheckInstall(InstalledApp row, string root, string folder, string version, ReleaseChannel? channel, string source)
             {
@@ -90,6 +118,7 @@ internal static class LatestPageTests
             }
             try
             {
+                window.Width = window.MinWidth;
                 window.Show();
                 await Ready();
                 await InstallDefault(dead, "Editor", ReleaseChannel.Beta);
@@ -101,6 +130,25 @@ internal static class LatestPageTests
                 CheckInstall(Row("Editor", true), second, "latest-beta", "1.0", ReleaseChannel.Beta, "live");
                 var versions = Get<ComboBox>("Versions");
                 versions.SelectedItem = versions.Items.Cast<AppVersion>().Single(v => v.Version == "1.0");
+                await ClickAsync(Get<Button>("Install"));
+                // Same app, source, root and concrete version: only the selected slot differs.
+                var catalogRemove = Get<Button>("CatalogUninstall");
+                var pin = Row("Editor", false);
+                var track = Row("Editor", true);
+                Library().SelectedItem = track;
+                await Remove(catalogRemove, pin, confirm: false);
+                Pages().SelectedIndex = 1;
+                await Remove(RowButton(pin, "Uninstall"), pin, confirm: false);
+                Check(Equals(Library().SelectedItem, track) && File.Exists(pin.LaunchFile) && File.Exists(track.LaunchFile),
+                    "Cancel on a nonselected pin changed the selection or removed a slot");
+                await Remove(RowButton(pin, "Uninstall"), pin, confirm: true);
+                Check(Library().Items.Cast<InstalledApp>().Single() == track && !Directory.Exists(Path.GetDirectoryName(pin.LaunchFile)!),
+                    "Removing the nonselected pin affected the tracked copy");
+                Pages().SelectedIndex = 0;
+                Check(!catalogRemove.IsVisible && Get<Button>("Install").IsEnabled, "Removed pin still offered Uninstall");
+                versions.SelectedIndex = 0;
+                Check(catalogRemove.IsEffectivelyVisible, "Installed latest slot did not offer Uninstall");
+                versions.SelectedIndex = 1;
                 await ClickAsync(Get<Button>("Install"));
                 string pinnedMarker = CheckInstall(Row("Editor", false), second, "1.0", "1.0", null, "live");
                 // This edit must survive every individual and bulk update; repeating an install of
@@ -117,16 +165,16 @@ internal static class LatestPageTests
                 Pages().SelectedIndex = 1;
                 var pinned = Row("Editor", false);
                 Library().SelectedItem = pinned;
-                Check(!RowUpdate(pinned).IsEffectivelyVisible, "Pinned row offered Update");
+                Check(!RowButton(pinned, "Update").IsEffectivelyVisible, "Pinned row offered Update");
                 Publish("2.0", "1.0"); // No Settings reload: Update must consult the changed catalog.
-                await ClickAsync(RowUpdate(Row("Editor", true)));
+                await ClickAsync(RowButton(Row("Editor", true), "Update"));
                 var updated = Row("Editor", true);
                 string currentMarker = CheckInstall(updated, second, "latest-beta", "2.0", ReleaseChannel.Beta, "live");
                 Check(!Directory.Exists(Path.Combine(second, "Editor", "2.0")), "Individual update created a pinned folder");
                 int count = downloads.Count;
                 string currentNote = Path.Combine(second, "Editor", "latest-beta", "user-note");
                 File.WriteAllText(currentNote, "keep");
-                await ClickAsync(RowUpdate(updated));
+                await ClickAsync(RowButton(updated, "Update"));
                 Check(Status().Contains("current", StringComparison.OrdinalIgnoreCase) && downloads.Count == count && File.Exists(currentNote) &&
                     CheckInstall(Row("Editor", true), second, "latest-beta", "2.0", ReleaseChannel.Beta, "live") == currentMarker,
                     "An already-current update downloaded or replaced the installed copy");
@@ -148,6 +196,34 @@ internal static class LatestPageTests
                     Directory.GetDirectories(Path.Combine(second, "Editor")).Select(Path.GetFileName)
                         .Order(StringComparer.Ordinal).SequenceEqual(["1.0", "latest-beta"]),
                     "Bulk update touched the pin, fetched extra packages or left extra version folders");
+
+                // Start with a newer offered version and the other Editor feed genuinely unavailable.
+                Publish("4.0", "2.0");
+                window.Close();
+                window = NewWindow();
+                window.Width = window.MinWidth;
+                window.Show();
+                await Ready();
+                catalogRemove = Get<Button>("CatalogUninstall");
+                SelectCatalog(live, "Editor", ReleaseChannel.Release);
+                Check(!catalogRemove.IsVisible, "Release offered to uninstall the tracked Beta");
+                SelectCatalog(live, "Editor", ReleaseChannel.Beta);
+                Get<ComboBox>("Versions").SelectedIndex = 1; // 4.0 is offered but is not installed.
+                Check(!catalogRemove.IsVisible, "Uninstalled numbered release offered Uninstall");
+                Get<ComboBox>("Versions").SelectedIndex = 0;
+                Library().SelectedItem = Row("Editor", false);
+                await Remove(catalogRemove, Row("Editor", true), confirm: true);
+                Check(!catalogRemove.IsVisible && Get<Button>("Install").IsEnabled && File.Exists(pinnedNote) &&
+                    !Directory.Exists(Path.Combine(second, "Editor", "latest-beta")), "Catalog did not remove only the tracked Beta");
+                await SelectRoot(first);
+                Check(!catalogRemove.IsVisible, "Same app ID in a different feed claimed the offline Editor");
+                Pages().SelectedIndex = 1;
+                var companion = Row("Companion", true);
+                Library().SelectedItem = companion;
+                await Remove(RowButton(Row("Editor", true), "Uninstall"), Row("Editor", true), confirm: true);
+                Check(Library().Items.Cast<InstalledApp>().Single() == companion && File.Exists(companion.LaunchFile) &&
+                    !Directory.Exists(Path.Combine(first, "Editor", "latest-beta")) && File.Exists(pinnedNote) && downloads.Count == count + 2,
+                    "Offline uninstall removed a sibling or fetched a package");
                 return true;
             }
             finally { window.Close(); temp.Delete(true); }

@@ -79,11 +79,12 @@
                                 <ComboBox Grid.Row="1" Grid.Column="2" x:Name="Packages" HorizontalAlignment="Stretch" DisplayMemberBinding="{ReflectionBinding DisplayName}" />
                             </Grid>
                             <TextBlock x:Name="PackageNote" Classes="secondary" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                            <WrapPanel ItemSpacing="8" LineSpacing="6">
                                 <Button x:Name="Install" Content="Install version" />
                                 <Button x:Name="Update" Content="Update to latest" />
                                 <Button x:Name="Repair" Content="Repair version" />
-                            </StackPanel>
+                                <Button x:Name="CatalogUninstall" Content="Uninstall" />
+                            </WrapPanel>
                         </StackPanel>
                     </Border>
                 </Grid>
@@ -105,8 +106,12 @@
                                             <TextBlock IsVisible="{CompiledBinding IsLatest}" Classes="secondary"
                                                        Text="{CompiledBinding TrackedChannel, StringFormat='latest · {0}'}" />
                                         </WrapPanel>
-                                        <Button Grid.Column="1" Content="Update" IsVisible="{CompiledBinding IsLatest}"
-                                                Click="UpdateInstalled_Click" ToolTip.Tip="Check this installation for a new version." />
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                            <Button Content="Update" IsVisible="{CompiledBinding IsLatest}"
+                                                    Click="UpdateInstalled_Click" ToolTip.Tip="Check this installation for a new version." />
+                                            <Button Content="Uninstall" Click="UninstallInstalled_Click"
+                                                    ToolTip.Tip="Remove this installation." />
+                                        </StackPanel>
                                     </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>

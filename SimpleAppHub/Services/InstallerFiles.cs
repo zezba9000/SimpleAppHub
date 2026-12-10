@@ -69,6 +69,33 @@ internal static class InstallerFiles
         return RelativePath(launch.Value.Trim());
     }
 
+    // Install the payload directory itself rather than copying all its files up one by one.
+    // A file (even a hidden one), a second entry, a link, or an app bundle is part of the layout.
+    internal static string PayloadRoot(string stage, CancellationToken token)
+    {
+        var root = stage;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            if (Directory.EnumerateFileSystemEntries(root).Take(2).ToArray() is not [var only] ||
+                (File.GetAttributes(only) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory ||
+                only.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+                break;
+            root = only;
+        }
+        if (root != stage && !OperatingSystem.IsWindows())
+        {
+            // A tar or ZIP wrapper can be read-only. We need to rename its child and
+            // write the ownership marker at the new slot root, not change any payload files.
+            foreach (var dir in new[] { Path.GetDirectoryName(root)!, root })
+            {
+                var mode = File.GetUnixFileMode(dir);
+                File.SetUnixFileMode(dir, mode | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+        return root;
+    }
+
     [UnsupportedOSPlatform("windows")]
     internal static void MakeDirectoriesRemovable(string root)
     {

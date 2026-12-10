@@ -15,7 +15,7 @@ public sealed record AppPackage(string FileName, Uri DownloadUri, string? Platfo
     /// <summary>Optional stable identity for the same package target across releases of an app.</summary>
     public string? UpdateKey { get; init; }
     public string DisplayName => TargetLabel == null ? FileName : $"{TargetLabel} — {FileName}";
-    /// <summary>For upstream portable packages: launch this relative file instead of reading metadata.xml or running hooks.
+    /// <summary>For upstream portable packages: launch this archive-relative file (including wrappers) instead of reading metadata.xml or running hooks.
     /// For an AppImage, this is the single .AppImage filename under which the download is installed.</summary>
     public string? PortableLaunchPath { get; init; }
     public PortableArchiveFormat ArchiveFormat { get; init; } = PortableArchiveFormat.Zip;

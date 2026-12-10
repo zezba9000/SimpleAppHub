@@ -55,6 +55,7 @@ internal static class Program
             ("Krita catalog install, disable, offline rediscovery and re-enable", KritaPageTests.RunAsync),
             ("Single-file AppImage lifecycle", AppImageTests.RunAsync),
             ("Upstream portable archive lifecycle", PortableArchiveTests.RunAsync),
+            ("Stable launch paths across archive layouts, repair and update", InstallLayoutTests.RunAsync),
             ("Third-party plugin package lifecycle", PluginStoreTests.RunAsync),
             ("Built-in enable/disable, startup persistence and installed app ownership", BuiltInPluginTests.RunAsync),
             ("Plugins tab, settings, catalog routing and removal across restarts", PluginPageTests.RunAsync),

@@ -21,22 +21,31 @@ internal static class PortableArchiveTests
     private static async Task ZipLifecycleAsync(HubFixture f)
     {
         var installer = new AppInstaller();
-        const string launch = "blender-4.5.0-windows-x64/blender.exe";
+        const string launch = "dist/blender-4.5.0-windows-x64/blender.exe";
         var old = Package(await f.RequestAsync("1.0"), launch);
         var next = Package(await f.RequestAsync("2.0"), launch.Replace("4.5.0", "4.5.1"));
         // A hook invocation is a test failure on either OS, including after rediscovery.
-        static byte[] Payload(string path, string value) => HubFixture.Zip((path, value),
-            ("install.bat", "@exit /b 71"), ("repair.bat", "@exit /b 71"), ("uninstall.bat", "@exit /b 71"),
-            ("install.sh", "exit 71"), ("repair.sh", "exit 71"), ("uninstall.sh", "exit 71"));
+        static byte[] Payload(string path, string value, bool rootHooks = false)
+        {
+            string prefix = rootHooks ? "" : path[..(path.LastIndexOf('/') + 1)];
+            return HubFixture.Zip((path, value), (prefix + "install.bat", "@exit /b 71"), (prefix + "repair.bat", "@exit /b 71"),
+                (prefix + "uninstall.bat", "@exit /b 71"), (prefix + "install.sh", "exit 71"),
+                (prefix + "repair.sh", "exit 71"), (prefix + "uninstall.sh", "exit 71"));
+        }
         f.SetPackage("1.0", Payload(launch, "original"));
         var installed = await installer.InstallAsync(old, f.Source);
-        var expected = Path.Combine(f.VersionDirectory("1.0"), launch.Replace('/', Path.DirectorySeparatorChar));
+        var expected = Path.Combine(f.VersionDirectory("1.0"), "blender.exe");
         Check(installed.LaunchFile == expected && File.ReadAllText(expected) == "original", "Wrong upstream ZIP launch target.");
-        f.SetPackage("2.0", Payload(next.Package.PortableLaunchPath!, "updated"));
-        await installer.UpdateAsync(next, f.Source);
+        using (var marker = JsonDocument.Parse(File.ReadAllText(Path.Combine(f.VersionDirectory("1.0"), InstallerFiles.Marker))))
+            Check(marker.RootElement.GetProperty("Launch").GetString() == "blender.exe", "Marker kept a removed ZIP wrapper.");
+        var nextLaunch = next.Package.PortableLaunchPath!;
+        f.SetPackage("2.0", Payload(nextLaunch, "updated", rootHooks: true));
+        var updated = await installer.UpdateAsync(next, f.Source);
+        Check(updated.LaunchFile == Path.Combine(f.VersionDirectory("2.0"), nextLaunch.Replace('/', Path.DirectorySeparatorChar)),
+            "Root-level sibling files must keep the original nested ZIP layout.");
         Check(installer.ListInstalled(f.Root).Count == 2, "Side-by-side ZIP update lost an installation.");
 
-        foreach (var invalid in new[] { "../other", "/absolute", "C:\\file", ".simpleapphub-install.json", "", "missing", launch.Split('/')[0] })
+        foreach (var invalid in new[] { "../other", "/absolute", "C:\\file", ".simpleapphub-install.json", "", "missing", "dist", "blender.exe" })
             await RejectAsync(() => installer.RepairAsync(Package(old, invalid), f.Source));
         f.SetPackage("1.0", HubFixture.Zip((launch, "replacement"), ("../outside", "invalid entry")));
         await RejectAsync(() => installer.RepairAsync(old, f.Source));
@@ -128,9 +137,9 @@ internal static class PortableArchiveTests
     {
         // GNU tar compressed with XZ. Blender-style root, a 0555 bin directory, forward
         // hard link to a 0751 binary and a relative symbolic entry for the launcher.
-        // Root install.sh and uninstall.sh exit 71 if invoked.
+        // install.sh and uninstall.sh beside the launcher exit 71 if invoked.
         var archive = Convert.FromBase64String(
-            "/Td6WFoAAATm1rRGAgAhARYAAAB0L+Wj4Cf/AOtdADEbCNQvSt0p2hJd9T2r/RLjuxBHj75Qo41QziZaSpIi4bK+cZ8eXtbn3EOCYScNAVlL5WDJb/sR03sWRQOWlgJFMMruq11bZpnWBbBr5KeTGN0gimhNZ+OD3PNIOoihtVrxScRkecZg+OajCEujWGitWmXkOI1/INwp/sA80kAPK9jsOAYTrr35rg0PlIUkFk1oY0+neyk9kvsK+kAD0+u1WB7Ks0dythoYPRGH/l1st+JtDk5sIuUVRb+R4dkYnmyvebl+Hcs2Dd3FZRwhHMG1fQeGGYaoGRpfHbWyi+AfrMGmgPz96AizSV4AADCVpaU6eI6gAAGHAoBQAABWO8U7scRn+wIAAAAABFla");
+            "/Td6WFoAAATm1rRGAgAhARYAAAB0L+Wj4Cf/AOxdADEbCNQvSt0p2hJd9T2r/RLjuxBHj75Qo41QziZaSpIi4bK+cZ8eXtbn3EOCYScNAVlL5WDJb/sR03sWRQOWlgJFMMruq11bZpnWBbBr5KeTGN0gimhNZ+OD3PNIOoihtVrxScRkecZg+OajCEujWGitWmXkOI1/INwp/sA80kAPK9jsOAYTrr35rg0PlIUkFk1oY0+neyk9kvsK+kAEFp1IPyPKE1Ancvmna7pLa67HMqkMBdSF8oG0iAvX8rWLULr6dtPJVA8njPY7Y0dZOVIZ+7xnj5BGVjyCEz+pFDB8kHAqwnln452bdiYAAAeVf7NKwgM8AAGIAoBQAACDiZPKscRn+wIAAAAABFla");
         var request = Package(await f.RequestAsync("1.0"), "blender-4.5.0-linux-x64/blender", PortableArchiveFormat.TarXz);
         f.SetPackage("1.0", archive);
         var installer = new AppInstaller();
@@ -142,11 +151,13 @@ internal static class PortableArchiveTests
             Console.WriteLine("SKIP: full tar.xz lifecycle (xz not installed on this host); raw tar checks ran.");
             return;
         }
-        Check(File.ReadAllText(app.LaunchFile) == "portable binary", "Wrong tar.xz launch contents.");
+        var dir = f.VersionDirectory("1.0");
+        Check(app.LaunchFile == Path.Combine(dir, "blender") && File.ReadAllText(app.LaunchFile) == "portable binary" &&
+            File.ReadAllText(Path.Combine(dir, "bin", "alias")) == "portable binary", "Wrong promoted tar.xz launcher or alias.");
         if (!OperatingSystem.IsWindows())
         {
             Check(File.GetUnixFileMode(app.LaunchFile) == (UnixFileMode)0x1e9, "tar.xz launch lost its executable permissions.");
-            Check(File.GetUnixFileMode(Path.Combine(Path.GetDirectoryName(app.LaunchFile)!, "bin")) == (UnixFileMode)0x16d,
+            Check(File.GetUnixFileMode(Path.Combine(dir, "bin")) == (UnixFileMode)0x16d,
                 "tar.xz did not preserve the directory mode.");
         }
         var corrupt = archive[..^8]; // tar payload can decode completely, but xz cannot verify its footer.

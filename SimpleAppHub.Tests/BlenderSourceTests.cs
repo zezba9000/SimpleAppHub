@@ -52,7 +52,8 @@ internal static class BlenderSourceTests
         {
             var installer = new AppInstaller();
             var installed = await installer.InstallAsync(new InstallRequest(app, releases[0], zip, temp), source);
-            Check(File.ReadAllText(installed.LaunchFile) == "fixture" &&
+            Check(installed.LaunchFile == Path.Combine(temp, app.Name, releases[0].Version, "blender.exe") &&
+                File.ReadAllText(installed.LaunchFile) == "fixture" &&
                 installer.ListInstalled(temp).Single().LaunchFile == installed.LaunchFile,
                 "The hub could not install and rediscover the upstream ZIP without metadata.xml.");
             await installer.UninstallAsync(installed);
@@ -148,7 +149,7 @@ internal static class BlenderSourceTests
             var installed = new AppInstaller().ListInstalled(root.FullName);
             Check(installed.Count == selected.Length && selected.All(v => installed.Any(i =>
                 i.Version == v.Version && i.CatalogKey == "plugin:blender" && i.LaunchFile ==
-                Path.GetFullPath(Path.Combine(root.FullName, app.Name, v.Version, v.Packages[0].PortableLaunchPath!)) &&
+                Path.Combine(root.FullName, app.Name, v.Version, "blender.exe") &&
                 File.Exists(i.LaunchFile))), "Stable and both Beta builds must be rediscovered separately using installation metadata.");
             await installer.UninstallAsync(installed.Single(i => i.Version == NewBeta));
             Check(installer.ListInstalled(root.FullName).Count == 2, "Uninstalling a Beta removed a sibling installation.");

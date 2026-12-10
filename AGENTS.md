@@ -70,7 +70,7 @@ Package scripts run as the current user, in the installed version directory. Use
 - Every ZIP without an explicit portable launch target **must** contain a `metadata.xml` defining:
   - Launch file/script
   - Optional description and other metadata
-- In this implementation, place `metadata.xml` at the zip root; for example, `<metadata><launch>bin/app.exe</launch></metadata>`. The launch path is relative to the version folder.
+- Place `metadata.xml` at the payload root; for example, `<metadata><launch>bin/app.exe</launch></metadata>`. The installer strips single-directory wrappers but preserves sibling entries and macOS `.app` bundles. A source's explicit portable launch path is relative to the **archive**; the installed marker's path is relative to the **version folder**.
 - Optional scripts inside the extracted folder:
   - `install.bat` / `install.sh`
   - `uninstall.bat` / `uninstall.sh`

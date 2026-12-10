@@ -4,6 +4,7 @@ using System.Net;
 using System.Runtime.InteropServices;
 using SimpleAppHub.Plugin;
 using SimpleAppHub.Plugin.Krita;
+using SimpleAppHub.Services;
 
 namespace SimpleAppHub.Tests;
 
@@ -50,6 +51,18 @@ internal static class KritaSourceTests
         using (var stream = await windows.OpenPackageAsync(zip))
         using (var archive = new ZipArchive(stream))
             Check(archive.GetEntry(zip.PortableLaunchPath!) != null, "ZIP launcher did not resolve in the recorded layout.");
+        var root = Directory.CreateTempSubdirectory("SimpleAppHub-krita-");
+        try
+        {
+            var installer = new AppInstaller();
+            var installed = await installer.InstallAsync(new InstallRequest(app, releases[0], zip, root.FullName), windows);
+            var dir = Path.Combine(root.FullName, app.Name, releases[0].Version);
+            Check(installed.LaunchFile == Path.Combine(dir, "bin", "krita.exe") && File.ReadAllText(installed.LaunchFile) == "fixture" &&
+                File.ReadAllText(Path.Combine(dir, "share", "krita", "brush")) == "brush" && new AppInstaller().ListInstalled(root.FullName).Single() == installed,
+                "Only the common Krita wrapper should be removed; bin and share must remain siblings.");
+            await installer.UninstallAsync(installed);
+        }
+        finally { root.Delete(true); }
         var count = kde.Requests.Values.Sum();
         foreach (var invalid in new[]
         {
@@ -195,7 +208,8 @@ internal static class KritaSourceTests
                 "5.2.0-rc1/", "5.3.0-prealpha-fast-sketch/", "6.1.0-alpha1/", "6.1.0/", "updates/");
             foreach (var v in new[] { "6.0.0-beta10", "6.0.0-beta3", "6.0.0-beta2", "5.3.0-beta3" }) Assets(Beta, v);
             List(Beta + "5.2.3-beta1/", "krita-5.2.3-beta1.zip", "krita-5.2.3-beta1-x86_64.appimage");
-            _routes[Stable + "6.0.5/krita-x64-6.0.5.zip"] = HubFixture.Zip(("krita-x64-6.0.5/bin/krita.exe", "fixture"));
+            _routes[Stable + "6.0.5/krita-x64-6.0.5.zip"] = HubFixture.Zip(
+                ("krita-x64-6.0.5/bin/krita.exe", "fixture"), ("krita-x64-6.0.5/share/krita/brush", "brush"));
             _routes[Stable + "6.0.5/krita-6.0.5-x86_64.AppImage"] = [0x7f, 0x45, 0x4c, 0x46];
         }
 

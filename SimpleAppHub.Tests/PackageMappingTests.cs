@@ -210,18 +210,18 @@ internal static class PackageMappingTests
         var portablePath = Path.Combine(directory, "Vendor.zip");
         var os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsMacOS() ? "mac" : "lin";
         File.WriteAllText(catalogPath, Catalog(
-            Release("2", $$""" "packageTargets":{"{{os}}":{"x64":{"url":"Vendor.zip","launch":"vendor/app"} } } """),
+            Release("2", $$""" "packageTargets":{"{{os}}":{"x64":{"url":"Vendor.zip","launch":"vendor/bin/app"} } } """),
             Release("1", $$""" "packages":[],"packageTargets":{"{{os}}":{"x64":"Original%20Name.zip"} } """)));
         var windows = OperatingSystem.IsWindows();
         (string Name, string Contents) Hook(string name, string command) => windows
             ? (name + ".bat", "@echo off\r\n" + command + "\r\n")
             : (name + ".sh", command + "\n");
-        File.WriteAllBytes(scriptedPath, HubFixture.Zip(("metadata.xml", HubFixture.Metadata),
-            Hook("install", "echo installed>readme.txt"), Hook("repair", "echo repaired>readme.txt"),
-            Hook("uninstall", "echo removed>../uninstalled.txt")));
-        byte[] Portable(string text) => HubFixture.Zip(("vendor/app", text), ("metadata.xml", "not a manifest"),
-            Hook("install", windows ? "exit /b 31" : "exit 31"), Hook("repair", windows ? "exit /b 31" : "exit 31"),
-            Hook("uninstall", windows ? "exit /b 31" : "exit 31"));
+        File.WriteAllBytes(scriptedPath, HubFixture.Zip(("dist/original/metadata.xml", HubFixture.Metadata),
+            Hook("dist/original/install", "echo installed>readme.txt"), Hook("dist/original/repair", "echo repaired>readme.txt"),
+            Hook("dist/original/uninstall", "echo removed>../uninstalled.txt")));
+        byte[] Portable(string text) => HubFixture.Zip(("vendor/bin/app", text), ("vendor/metadata.xml", "not a manifest"),
+            Hook("vendor/install", windows ? "exit /b 31" : "exit 31"), Hook("vendor/repair", windows ? "exit /b 31" : "exit 31"),
+            Hook("vendor/uninstall", windows ? "exit /b 31" : "exit 31"));
         File.WriteAllBytes(portablePath, Portable("portable"));
         using var client = OfflineClient();
         var source = new CodeReposSource(client, new Uri(catalogPath));
@@ -234,9 +234,11 @@ internal static class PackageMappingTests
         }
         var installer = new AppInstaller();
         var scripted = await installer.InstallAsync(Request("1"), source);
-        Check(File.ReadAllText(scripted.LaunchFile).Trim() == "installed", "Mapped metadata ZIP skipped install hook.");
+        Check(scripted.LaunchFile == Path.Combine(fixture.Root, app.Name, "1", "readme.txt") &&
+            File.ReadAllText(scripted.LaunchFile).Trim() == "installed", "Mapped metadata ZIP did not run its install hook at the payload root.");
         var portable = await installer.UpdateAsync(Request("2"), source);
-        Check(File.ReadAllText(portable.LaunchFile) == "portable", "Explicit launch did not bypass ZIP metadata and hooks.");
+        Check(portable.LaunchFile == Path.Combine(fixture.Root, app.Name, "2", "bin", "app") &&
+            File.ReadAllText(portable.LaunchFile) == "portable", "Mapped portable ZIP did not retain bin/app and bypass metadata and hooks.");
         await installer.RepairAsync(Request("1"), source);
         File.WriteAllBytes(portablePath, Portable("fixed"));
         await installer.RepairAsync(Request("2"), source);

@@ -34,12 +34,13 @@ internal static class PassengerArchiveTests
         await RejectAsync(() => installer.InstallAsync(Request(null), f.Source));
         Check(installer.ListInstalled(f.Root).Count == 0, "A tar.gz without a launch path was installed.");
         var installed = await installer.InstallAsync(request, new DownloadSource(archive));
-        Check(installed.LaunchFile == Path.Combine(f.VersionDirectory("1.0"), "passenger", "passenger") &&
-              File.ReadAllText(installed.LaunchFile) == "launcher", "Wrong Linux launcher.");
+        var dir = f.VersionDirectory("1.0");
+        Check(installed.LaunchFile == Path.Combine(dir, "passenger") && File.ReadAllText(installed.LaunchFile) == "launcher" &&
+              File.ReadAllText(Path.Combine(dir, "app", "Passenger")) == "native fixture", "Wrong promoted Linux package layout.");
         if (!OperatingSystem.IsWindows())
         {
             Check(File.GetUnixFileMode(installed.LaunchFile) == Executable, "Lost the launcher's executable mode.");
-            Check(File.GetUnixFileMode(Path.GetDirectoryName(installed.LaunchFile)!) == (UnixFileMode)0x169,
+            Check(File.GetUnixFileMode(Path.Combine(dir, "app")) == (UnixFileMode)0x169,
                 "Lost read-only tar directory permissions."); // 0551
         }
 
@@ -79,17 +80,20 @@ internal static class PassengerArchiveTests
         var installer = new AppInstaller();
         var ordinary = await f.RequestAsync("1.0");
         var portable = ordinary with { Package = ordinary.Package with { PortableLaunchPath = MacLaunch } };
-        f.SetPackage("1.0", MacZip());
+        f.SetPackage("1.0", MacZip()); // Passenger.app is the only item inside the outer wrapper.
         var installed = await installer.InstallAsync(portable, f.Source);
         var dir = f.VersionDirectory("1.0");
-        Check(installed.LaunchFile == Path.Combine(dir, MacLaunch.Replace('/', Path.DirectorySeparatorChar)) &&
+        Check(installed.LaunchFile == Path.Combine(dir, "Passenger.app", "Contents", "MacOS", "Passenger") &&
               File.ReadAllText(installed.LaunchFile) == "Mach-O fixture", "Expected the executable inside Passenger.app.");
         if (!OperatingSystem.IsWindows())
             Check(File.GetUnixFileMode(installed.LaunchFile) == Executable, "Lost the macOS launcher's mode.");
         await RejectAsync(() => installer.RepairAsync(portable with
             { Package = portable.Package with { PortableLaunchPath = MacBundle } }, f.Source));
+        f.SetPackage("1.0", MacZip(hooks: true));
         await installer.RepairAsync(portable, f.Source);
-        await new AppInstaller().UninstallAsync(installer.ListInstalled(f.Root).Single());
+        var found = new AppInstaller().ListInstalled(f.Root).Single();
+        Check(found == installed && File.Exists(found.LaunchFile), "Repair or rediscovery changed the bundle launch path.");
+        await installer.UninstallAsync(found);
         // The published bundles have regular files and directories only. Neither
         // portable nor metadata-based ZIPs need an exception for symbolic links.
         f.SetPackage("1.0", MacZip(link: true));
@@ -106,9 +110,10 @@ internal static class PassengerArchiveTests
         using (var writer = new TarWriter(gzip))
         {
             writer.WriteEntry(new GnuTarEntry(TarEntryType.Directory, "passenger/") { Mode = (UnixFileMode)0x169 });
+            writer.WriteEntry(new GnuTarEntry(TarEntryType.Directory, "passenger/app/") { Mode = (UnixFileMode)0x169 });
             Write(LinuxLaunch, launchText, Executable);
             Write("passenger/app/Passenger", "native fixture", Executable);
-            foreach (var (name, body) in Hooks()) Write(name, body, Executable);
+            foreach (var (name, body) in Hooks()) Write("passenger/" + name, body, Executable);
             if (extra != null) Write(extra, "invalid", Executable);
 
             void Write(string name, string body, UnixFileMode mode)
@@ -120,7 +125,7 @@ internal static class PassengerArchiveTests
         return buffer.ToArray();
     }
 
-    private static byte[] MacZip(bool link = false)
+    private static byte[] MacZip(bool link = false, bool hooks = false)
     {
         // v0.5.2 macOS ZIPs: file type + Unix mode in the high word, 0x4000
         // in the low word even on regular files. AppleDouble entries are files.
@@ -130,9 +135,13 @@ internal static class PassengerArchiveTests
             Write(MacBundle + "/Contents/MacOS/", 0x41ed4000, "");
             Write(MacLaunch, 0x81ed4000, "Mach-O fixture");
             Write(MacBundle + "/Contents/MacOS/._Passenger", 0x81a44000, "sidecar");
-            Write("metadata.xml", 0x81a44000, $"<metadata><launch>{MacLaunch}</launch></metadata>");
-            if (link) Write("alias", 0xa1ff4000, MacLaunch);
-            else foreach (var (name, body) in Hooks()) Write(name, 0x81ed4000, body);
+            if (link)
+            {
+                Write("metadata.xml", 0x81a44000, $"<metadata><launch>{MacLaunch}</launch></metadata>");
+                Write("alias", 0xa1ff4000, MacLaunch);
+            }
+            if (hooks)
+                foreach (var (name, body) in Hooks()) Write("Passenger/" + name, 0x81ed4000, body);
 
             void Write(string path, uint attributes, string contents)
             {

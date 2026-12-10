@@ -7,19 +7,38 @@ SimpleAppHub is a C# .NET 10 AvaloniaUI application that functions as a lightwei
 ## Solution Structure
 
 ```
-SimpleAppHub.sln
-├── src/SimpleAppHub.Plugin/              # Shared contracts, models, interfaces
-├── src/SimpleAppHub/                     # Main Avalonia desktop app
-└── src/SimpleAppHub.Plugin.CodeRepos/    # First-party GitHub/GitLab source plugin
+SimpleAppHub.slnx
+├── SimpleAppHub.Plugin/              # Shared contracts and models (no UI dependency)
+├── SimpleAppHub/                     # Avalonia desktop app, installer, settings, bundled sample
+├── SimpleAppHub.Plugin.CodeRepos/    # First-party JSON catalog source
+└── SimpleAppHub.Tests/               # Offline package lifecycle checks
 ```
 
 All plugins **must** reference `SimpleAppHub.Plugin` and implement its interfaces. The main app references the plugin library for shared types.
 
-## Core Concepts
+## Starting point
+
+From the repository root, build with `dotnet build SimpleAppHub.slnx` and run with `dotnet run --project SimpleAppHub`.
+Run the offline integration checks with `dotnet run --project SimpleAppHub.Tests`.
+
+The first milestone is a working catalog-to-install flow. To try it without a server:
+
+1. In **Settings**, add a writable install location (a temporary folder works).
+2. In **Catalog**, select **Welcome Guide** and install the selected version. The version selector starts on the newest entry in the selected channel.
+3. In **Installed**, launch the guide. Close and reopen the hub: the version should still be listed.
+4. Repair the version from **Catalog**, or uninstall it from **Installed**. Other version folders should remain untouched.
+
+`SimpleAppHub/Sample/catalog.json` is the reference catalog. It contains an `apps` array; each app has an `id`, display metadata, a `repository`, and `versions` in newest-first order. Each version lists its `version`, `channel`, and `packages` (zip URLs or paths relative to the catalog). Set the catalog URL or absolute file path in Settings; leave it blank to return to the sample. The build generates the sample zips from `SimpleAppHub/Sample/WelcomeGuide/`.
+
+For this milestone, catalog authors list assets explicitly. The source plugin handles fetching and compatibility; it does not query host release APIs. The desktop installer owns version directories. The library is discovered from disk, independently of whether a catalog is online.
+
+Package scripts run as the current user, in the installed version directory. Use catalogs whose publishers you trust. A failed repair restores the previous version directory; the hub cannot undo changes a script made elsewhere.
+
+## Core concepts and design targets
 
 ### Plugin System
 - Plugins implement `IPlugin` (and typically `IAppSourcePlugin`).
-- Third-party plugins are supported via a plugin installer. Plugins themselves can be listed and installed from the hub.
+- The planned plugin installer will let users list and install third-party plugins from the hub.
 - Dynamic loading is preferred for third-party plugins.
 
 ### App Management
@@ -32,7 +51,7 @@ All plugins **must** reference `SimpleAppHub.Plugin` and implement its interface
 - Default root: `C:\SimpleAppHub` (or equivalent drive letter).
 - Apps are stored as: `<Root>\<AppName>\<Version>\`
 - Settings allow adding/removing alternative install locations.
-- Individual apps may override the default location.
+- An install request carries its own root. Persisting a root preference per app is a later milestone.
 
 ### Package Format (CodeRepos)
 - Releases are `.zip` files.
@@ -43,11 +62,12 @@ All plugins **must** reference `SimpleAppHub.Plugin` and implement its interface
 - Every zip **must** contain a `metadata.xml` defining:
   - Launch file/script
   - Optional description and other metadata
+- In this implementation, place `metadata.xml` at the zip root; for example, `<metadata><launch>bin/app.exe</launch></metadata>`. The launch path is relative to the version folder.
 - Optional scripts inside the extracted folder:
   - `install.bat` / `install.sh`
   - `uninstall.bat` / `uninstall.sh`
   - Others as needed (repair, etc.)
-- If no install script is present, the app is treated as portable. A Start Menu alias is created automatically when `metadata.xml` exists.
+- If no install script is present, treat the app as portable. Automatic Start Menu alias creation for portable packages is planned.
 - If no uninstall script is present, uninstall simply removes the version folder and any aliases.
 
 ## Key Interfaces & Models
@@ -90,10 +110,10 @@ Located in `SimpleAppHub.Plugin`:
 - Avalonia UI (Fluent theme)
 - Implicit usings and nullable enabled
 
-## Out of Scope / Future Work
+## Next implementation milestones
 
-- Full implementation of GitHub/GitLab release parsing
-- Persistent installed-app database
-- Plugin marketplace UI
-- Start Menu / desktop shortcut creation details
-- Per-app install location override UI
+- [ ] Discover release versions and assets directly from GitHub/GitLab; keep the explicit catalog usable for offline fixtures.
+- [ ] Load and install third-party plugins; add marketplace UI after the plugin lifecycle is working.
+- [ ] Create and remove OS launcher aliases for portable packages. For now, **Installed → Launch** opens the metadata target directly.
+- [ ] Add per-app install-location overrides to settings and the UI.
+- [ ] Revisit a persistent installed-app database if scanning configured locations stops being sufficient.

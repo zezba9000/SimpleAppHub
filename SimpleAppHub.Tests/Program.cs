@@ -1,0 +1,247 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using SimpleAppHub.Plugin;
+using SimpleAppHub.Services;
+
+namespace SimpleAppHub.Tests;
+
+internal static class Program
+{
+    private static async Task<int> Main(string[] args)
+    {
+        if (args is ["--verify-discovery", var root, .. var versions])
+        {
+            try { ExpectVersions(new AppInstaller(), root, versions); return 0; }
+            catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
+        (string Name, Func<Task> Run)[] scenarios =
+        [
+            ("Catalog, release order, package download and platform warnings", CatalogAsync),
+            ("Portable install, side-by-side update, repair, rediscovery and uninstall", LifecycleAsync),
+            ("Invalid install, update and repair roll back; a corrected package succeeds", RollbackAsync),
+            ("An unmanaged directory at the install destination is preserved", UnmanagedTargetAsync),
+            ("Scripted install and uninstall hooks", ScriptsAsync),
+            ("Desktop catalog, compatibility dialog, install, restart, repair, uninstall and settings", DesktopSmoke.RunAsync)
+        ];
+        var failures = 0;
+        foreach (var (name, run) in scenarios)
+        {
+            try
+            {
+                await run();
+                Console.WriteLine($"PASS: {name}");
+            }
+            catch (Exception e)
+            {
+                failures++;
+                Console.Error.WriteLine($"FAIL: {name}{Environment.NewLine}{e}");
+            }
+        }
+        Console.WriteLine($"{scenarios.Length - failures}/{scenarios.Length} scenarios passed.");
+        return failures == 0 ? 0 : 1;
+    }
+
+    private static async Task CatalogAsync()
+    {
+        using var f = new HubFixture();
+        var app = (await f.Source.GetCatalogAsync()).Single();
+        var expected = new AppInfo("demo", "Demo", "p", "c", "d", new Uri("https://github.com/org/repo"));
+        Check(app == expected, $"Unexpected catalog entry: {app}");
+        var versions = await f.Source.GetVersionsAsync(app);
+        Check(versions.Select(v => (v.Version, v.Channel)).SequenceEqual(
+            [("2.0", ReleaseChannel.Beta), ("1.0", ReleaseChannel.Release)]), "Wrong release order or channel.");
+        var packages = versions[0].Packages;
+        Check(packages.Count == 2, "Catalog packages must remain available, including mismatches.");
+        var foreign = packages.Single(p => p.FileName == f.ForeignPackage);
+        Check(foreign.DownloadUri == f.AssetUri("2.0", f.ForeignPackage), $"Wrong package URL: {foreign.DownloadUri}");
+        Check(!string.IsNullOrWhiteSpace(foreign.PlatformWarning), "The foreign package has no platform warning.");
+        if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) &&
+            RuntimeInformation.OSArchitecture == Architecture.X64 && RuntimeInformation.ProcessArchitecture == Architecture.X64)
+        {
+            var native = packages.Single(p => p.FileName != f.ForeignPackage);
+            Check(string.IsNullOrEmpty(native.PlatformWarning), $"Matching generic x64 package warned: {native.PlatformWarning}");
+        }
+        byte[] expectedBytes = HubFixture.PortableZip("fixture-download");
+        f.SetPackage("2.0", expectedBytes);
+        using var stream = await f.Source.OpenPackageAsync(foreign);
+        using var received = new MemoryStream();
+        await stream.CopyToAsync(received);
+        Check(expectedBytes.SequenceEqual(received.ToArray()), "Downloaded bytes differ from the selected package.");
+    }
+
+    private static async Task LifecycleAsync()
+    {
+        using var f = new HubFixture();
+        var old = await f.RequestAsync("1.0");
+        var latest = await f.RequestAsync("2.0");
+        IAppInstaller installer = new AppInstaller();
+        var unrelatedFolder = Path.Combine(f.Root, "Demo", "personal");
+        Directory.CreateDirectory(unrelatedFolder);
+        var unrelatedFile = Path.Combine(unrelatedFolder, "keep.txt");
+        var rootFile = Path.Combine(f.Root, "keep.txt");
+        File.WriteAllText(unrelatedFile, "keep personal notes");
+        File.WriteAllText(rootFile, "keep root file");
+
+        ExpectVersions(installer, f.Root);
+        var first = await installer.InstallAsync(old, f.Source);
+        CheckDescriptor(first, f, "1.0");
+        ExpectVersions(installer, f.Root, "1.0");
+        CheckContent(f.Readme("1.0"), "one");
+
+        var second = await installer.UpdateAsync(latest, f.Source);
+        CheckDescriptor(second, f, "2.0");
+        ExpectVersions(installer, f.Root, "1.0", "2.0");
+        CheckContent(f.Readme("1.0"), "one");
+        CheckContent(f.Readme("2.0"), "two");
+
+        File.Delete(f.Readme("2.0"));
+        ExpectVersions(new AppInstaller(), f.Root, "1.0", "2.0");
+        await installer.RepairAsync(latest, f.Source);
+        CheckContent(f.Readme("2.0"), "two");
+        CheckContent(f.Readme("1.0"), "one");
+
+        await VerifyInFreshProcessAsync(f.Root, "1.0", "2.0");
+        IAppInstaller restarted = new AppInstaller();
+        var discovered = ExpectVersions(restarted, f.Root, "1.0", "2.0");
+        var restoredOld = discovered.Single(x => x.Version == "1.0");
+        var restoredNew = discovered.Single(x => x.Version == "2.0");
+        CheckDescriptor(restoredOld, f, "1.0");
+        CheckDescriptor(restoredNew, f, "2.0");
+        await restarted.UninstallAsync(restoredOld);
+        Check(!Directory.Exists(f.VersionDirectory("1.0")), "Uninstall left the old version's directory.");
+        ExpectVersions(restarted, f.Root, "2.0");
+        CheckContent(f.Readme("2.0"), "two");
+        await restarted.UninstallAsync(restoredNew);
+        Check(!Directory.Exists(f.VersionDirectory("2.0")), "Uninstall left the new version's directory.");
+        ExpectVersions(new AppInstaller(), f.Root);
+        CheckContent(unrelatedFile, "keep personal notes");
+        CheckContent(rootFile, "keep root file");
+    }
+
+    private static async Task RollbackAsync()
+    {
+        using var f = new HubFixture();
+        var old = await f.RequestAsync("1.0");
+        var latest = await f.RequestAsync("2.0");
+        IAppInstaller installer = new AppInstaller();
+        f.SetPackage("1.0", HubFixture.Zip(("readme.txt", "no metadata")));
+        await MustFailAsync(() => installer.InstallAsync(old, f.Source), "Install accepted missing metadata.");
+        Check(!Directory.Exists(f.VersionDirectory("1.0")), "Invalid install left a version directory.");
+        ExpectVersions(new AppInstaller(), f.Root);
+        f.SetPackage("1.0", HubFixture.PortableZip("original"));
+        await installer.InstallAsync(old, f.Source);
+
+        f.SetPackage("2.0", Encoding.UTF8.GetBytes("not a ZIP"));
+        await MustFailAsync(() => installer.UpdateAsync(latest, f.Source), "Update accepted a corrupt archive.");
+        Check(!Directory.Exists(f.VersionDirectory("2.0")), "Invalid update left a version directory.");
+        ExpectVersions(new AppInstaller(), f.Root, "1.0");
+        CheckContent(f.Readme("1.0"), "original");
+
+        f.SetPackage("1.0", HubFixture.Zip(("metadata.xml", "<metadata><launch>missing.txt</launch></metadata>"),
+            ("readme.txt", "broken replacement")));
+        await MustFailAsync(() => installer.RepairAsync(old, f.Source), "Repair accepted a nonexistent launch file.");
+        ExpectVersions(new AppInstaller(), f.Root, "1.0");
+        CheckContent(f.Readme("1.0"), "original");
+
+        f.SetPackage("1.0", HubFixture.PortableZip("repaired"));
+        await installer.RepairAsync(old, f.Source);
+        f.SetPackage("2.0", HubFixture.PortableZip("updated"));
+        await installer.UpdateAsync(latest, f.Source);
+        CheckContent(f.Readme("1.0"), "repaired");
+        CheckContent(f.Readme("2.0"), "updated");
+        foreach (var app in ExpectVersions(new AppInstaller(), f.Root, "1.0", "2.0"))
+            await installer.UninstallAsync(app);
+    }
+
+    private static async Task UnmanagedTargetAsync()
+    {
+        using var f = new HubFixture();
+        var request = await f.RequestAsync("1.0");
+        Directory.CreateDirectory(f.VersionDirectory("1.0"));
+        File.WriteAllText(f.Readme("1.0"), "personal file with a colliding name");
+        IAppInstaller installer = new AppInstaller();
+        ExpectVersions(installer, f.Root);
+        await MustFailAsync(() => installer.InstallAsync(request, f.Source), "Install took over an unmanaged folder.");
+        CheckContent(f.Readme("1.0"), "personal file with a colliding name");
+        await MustFailAsync(() => installer.RepairAsync(request, f.Source), "Repair took over an unmanaged folder.");
+        CheckContent(f.Readme("1.0"), "personal file with a colliding name");
+        ExpectVersions(new AppInstaller(), f.Root);
+    }
+
+    private static async Task ScriptsAsync()
+    {
+        using var f = new HubFixture();
+        // Hooks write only into this scenario's temporary directory. The marks survive
+        // removal of the version directory, so deletion alone cannot fake a passing hook.
+        const string variable = "SIMPLEAPPHUB_TEST_HOOK_DIR";
+        var previous = Environment.GetEnvironmentVariable(variable);
+        Environment.SetEnvironmentVariable(variable, f.DirectoryPath);
+        try
+        {
+            var windows = OperatingSystem.IsWindows();
+            (string, string) Hook(string name) => windows
+                ? ($"{name}.bat", $"@echo off\r\nif not defined {variable} exit /b 2\r\n>\"%{variable}%\\{name}.mark\" echo {name}\r\n")
+                : ($"{name}.sh", $"#!/bin/sh\nset -eu\nprintf '%s\\n' '{name}' > \"${variable}/{name}.mark\"\n");
+            f.SetPackage("1.0", HubFixture.Zip(("metadata.xml", HubFixture.Metadata), ("readme.txt", "scripted"),
+                Hook("install"), Hook("uninstall")));
+            var request = await f.RequestAsync("1.0");
+            IAppInstaller installer = new AppInstaller();
+            var app = await installer.InstallAsync(request, f.Source);
+            Check(File.ReadAllText(Path.Combine(f.DirectoryPath, "install.mark")).Trim() == "install",
+                "Install hook did not leave its marker.");
+            await installer.UninstallAsync(app);
+            Check(File.ReadAllText(Path.Combine(f.DirectoryPath, "uninstall.mark")).Trim() == "uninstall",
+                "Uninstall hook did not leave its marker.");
+            Check(!Directory.Exists(f.VersionDirectory("1.0")), "Scripted version directory was not removed.");
+            ExpectVersions(new AppInstaller(), f.Root);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, previous);
+        }
+    }
+
+    private static IReadOnlyList<InstalledApp> ExpectVersions(IAppInstaller installer, string root, params string[] expected)
+    {
+        var actual = installer.ListInstalled(root);
+        Check(actual.All(x => x.AppId == "demo") &&
+            actual.Select(x => x.Version).Order(StringComparer.Ordinal).SequenceEqual(expected.Order(StringComparer.Ordinal)),
+            $"Expected installed versions [{string.Join(", ", expected)}]; found [{string.Join(", ", actual)}].");
+        return actual;
+    }
+
+    private static async Task VerifyInFreshProcessAsync(string root, params string[] versions)
+    {
+        // A second service instance alone would also pass with an in-memory static registry.
+        var host = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate test runner.");
+        var start = new ProcessStartInfo(host) { UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(typeof(Program).Assembly.Location);
+        start.ArgumentList.Add("--verify-discovery");
+        start.ArgumentList.Add(root);
+        foreach (var version in versions) start.ArgumentList.Add(version);
+        using var child = Process.Start(start) ?? throw new InvalidOperationException("Cannot start discovery check.");
+        await child.WaitForExitAsync();
+        Check(child.ExitCode == 0, "A fresh process did not discover the installed versions.");
+    }
+
+    private static void CheckDescriptor(InstalledApp app, HubFixture f, string version) =>
+        Check(app.AppId == "demo" && app.Name == "Demo" && app.Version == version &&
+            app.Root == f.Root && app.LaunchFile == f.Readme(version), $"Wrong installed app descriptor: {app}");
+
+    private static void CheckContent(string path, string expected) =>
+        Check(File.ReadAllText(path) == expected, $"Unexpected content at '{path}'.");
+
+    private static async Task MustFailAsync(Func<Task> action, string message)
+    {
+        try { await action(); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException) { return; }
+        throw new InvalidOperationException(message);
+    }
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

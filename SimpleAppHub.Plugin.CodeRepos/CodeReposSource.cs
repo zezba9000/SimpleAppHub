@@ -1,0 +1,214 @@
+using System.Text.Json;
+using SimpleAppHub.Plugin;
+
+namespace SimpleAppHub.Plugin.CodeRepos;
+
+public class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSourcePlugin
+{
+    private sealed record Snapshot(IReadOnlyList<AppInfo> Apps, Dictionary<string, IReadOnlyList<AppVersion>> Versions);
+
+    private readonly HttpClient _client = client ?? throw new ArgumentNullException(nameof(client));
+    private readonly Uri _catalogUri = ValidateCatalogUri(catalogUri);
+    private readonly SemaphoreSlim _refresh = new(1, 1);
+    private volatile Snapshot? _snapshot;
+
+    public string Id => "coderepos";
+    public string Name => "Code Repos";
+
+    public async Task<IReadOnlyList<AppInfo>> GetCatalogAsync(CancellationToken cancellationToken = default)
+        => (await LoadAsync(refresh: true, cancellationToken).ConfigureAwait(false)).Apps;
+
+    public async Task<IReadOnlyList<AppVersion>> GetVersionsAsync(AppInfo app, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var snapshot = await LoadAsync(refresh: false, cancellationToken).ConfigureAwait(false);
+        return snapshot.Versions.TryGetValue(app.Id, out var versions)
+            ? versions
+            : throw new KeyNotFoundException($"App '{app.Id}' is not in this catalog.");
+    }
+
+    public Task<Stream> OpenPackageAsync(AppPackage package, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        cancellationToken.ThrowIfCancellationRequested();
+        var uri = package.DownloadUri;
+        if (uri is not { IsAbsoluteUri: true })
+            throw new InvalidDataException("A package download URI must be absolute.");
+        if (IsHttp(uri))
+            return _client.GetStreamAsync(uri, cancellationToken);
+
+        var path = GetLocalPackagePath(uri, "Package");
+        // The catalog's folder is trusted, but links inside it may point outside it.
+        var root = CatalogDirectory;
+        for (var item = path; item != root; item = Path.GetDirectoryName(item)!)
+        {
+            if ((File.GetAttributes(item) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException($"Local package path passes through a link: '{item}'.");
+        }
+        return Task.FromResult<Stream>(File.OpenRead(path));
+    }
+
+    private async Task<Snapshot> LoadAsync(bool refresh, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!refresh && _snapshot is { } cached)
+            return cached;
+
+        await _refresh.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (!refresh && _snapshot is { } loaded)
+                return loaded;
+            await using var stream = _catalogUri.IsFile
+                ? (Stream)File.OpenRead(_catalogUri.LocalPath)
+                : await _client.GetStreamAsync(_catalogUri, token).ConfigureAwait(false);
+            var options = new JsonDocumentOptions { AllowDuplicateProperties = false };
+            using var json = await JsonDocument.ParseAsync(stream, options, token).ConfigureAwait(false);
+            var snapshot = ParseCatalog(json.RootElement, token);
+            token.ThrowIfCancellationRequested();
+            _snapshot = snapshot;
+            return snapshot;
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"Invalid catalog JSON at '{_catalogUri}': {ex.Message}", ex);
+        }
+        finally
+        {
+            _refresh.Release();
+        }
+    }
+
+    private Snapshot ParseCatalog(JsonElement root, CancellationToken token)
+    {
+        var apps = new List<AppInfo>();
+        var versions = new Dictionary<string, IReadOnlyList<AppVersion>>(StringComparer.OrdinalIgnoreCase);
+        var index = 0;
+        foreach (var item in ArrayProperty(root, "apps", "$"))
+        {
+            token.ThrowIfCancellationRequested();
+            var path = $"$.apps[{index++}]";
+            var id = StringProperty(item, "id", path);
+            if (versions.ContainsKey(id))
+                throw Invalid(path + ".id", $"duplicate app ID '{id}'");
+            var repository = StringProperty(item, "repository", path);
+            if (!Uri.TryCreate(repository, UriKind.Absolute, out var repositoryUri) || !IsHttp(repositoryUri))
+                throw Invalid(path + ".repository", "expected an absolute HTTP(S) repository URL");
+
+            var app = new AppInfo(id, StringProperty(item, "name", path), StringProperty(item, "publisher", path),
+                StringProperty(item, "category", path), StringProperty(item, "description", path, allowEmpty: true), repositoryUri);
+            apps.Add(app);
+            versions.Add(id, ParseVersions(item, path, token));
+        }
+        return new Snapshot(apps.AsReadOnly(), versions);
+    }
+
+    private IReadOnlyList<AppVersion> ParseVersions(JsonElement app, string appPath, CancellationToken token)
+    {
+        var versions = new List<AppVersion>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in ArrayProperty(app, "versions", appPath))
+        {
+            token.ThrowIfCancellationRequested();
+            var path = $"{appPath}.versions[{versions.Count}]";
+            var version = StringProperty(item, "version", path);
+            if (!seen.Add(version))
+                throw Invalid(path + ".version", $"duplicate version '{version}'");
+            var text = StringProperty(item, "channel", path);
+            if (!Enum.TryParse<ReleaseChannel>(text, ignoreCase: true, out var channel) ||
+                !text.Equals(Enum.GetName(channel), StringComparison.OrdinalIgnoreCase))
+                throw Invalid(path + ".channel", "expected Release, Beta, Alpha, or Testing");
+            versions.Add(new AppVersion(version, channel, ParsePackages(item, path, token)));
+        }
+        return versions.AsReadOnly();
+    }
+
+    private IReadOnlyList<AppPackage> ParsePackages(JsonElement version, string versionPath, CancellationToken token)
+    {
+        var packages = new List<AppPackage>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var index = 0;
+        foreach (var item in ArrayProperty(version, "packages", versionPath))
+        {
+            token.ThrowIfCancellationRequested();
+            var path = $"{versionPath}.packages[{index++}]";
+            var reference = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
+            if (string.IsNullOrWhiteSpace(reference) || reference.Contains('\\') || reference.Any(char.IsControl) ||
+                !Uri.TryCreate(_catalogUri, reference, out var uri))
+                throw Invalid(path, "expected a package URI or a relative URL path");
+            if (!IsHttp(uri))
+                GetLocalPackagePath(uri, path);
+            var fileName = Uri.UnescapeDataString(uri.Segments[^1]);
+            if (!PackageTarget.TryGetWarning(fileName, out var warning))
+                continue;
+            if (!names.Add(fileName))
+                throw Invalid(path, $"duplicate package filename '{fileName}'");
+            packages.Add(new AppPackage(fileName, uri, warning));
+        }
+        return packages.AsReadOnly();
+    }
+
+    private string CatalogDirectory => Path.GetDirectoryName(Path.GetFullPath(_catalogUri.LocalPath))!;
+
+    private string GetLocalPackagePath(Uri uri, string context)
+    {
+        if (!_catalogUri.IsFile || !IsLocalFile(uri))
+            throw Invalid(context, "expected HTTP(S); only local catalogs can reference local files");
+        var root = CatalogDirectory;
+        string path;
+        try
+        {
+            path = Path.GetFullPath(uri.LocalPath);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new InvalidDataException($"{context}: invalid local package path.", ex);
+        }
+        var relative = Path.GetRelativePath(root, path);
+        if (Path.IsPathRooted(relative) || relative is "." or ".." ||
+            relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+            (OperatingSystem.IsWindows() && relative.Contains(':')))
+            throw Invalid(context, "local package must be inside the catalog directory");
+        return Path.Combine(root, relative);
+    }
+
+    private static bool IsHttp(Uri uri) => uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp;
+    private static bool IsLocalFile(Uri uri) => uri.IsFile && !uri.IsUnc && (uri.Host.Length == 0 || uri.IsLoopback);
+
+    private static Uri ValidateCatalogUri(Uri catalogUri)
+    {
+        ArgumentNullException.ThrowIfNull(catalogUri);
+        if (!catalogUri.IsAbsoluteUri || !(IsHttp(catalogUri) ||
+            (IsLocalFile(catalogUri) && Path.IsPathFullyQualified(catalogUri.LocalPath) && Path.GetFileName(catalogUri.LocalPath).Length > 0)))
+            throw new ArgumentException("Expected an absolute HTTP(S) catalog URL or a local file URI.", nameof(catalogUri));
+        return catalogUri;
+    }
+
+    private static JsonElement Property(JsonElement item, string key, string path)
+    {
+        if (item.ValueKind != JsonValueKind.Object)
+            throw Invalid(path, "expected an object");
+        if (!item.TryGetProperty(key, out var value))
+            throw Invalid(path + "." + key, "required property is missing");
+        return value;
+    }
+
+    private static JsonElement.ArrayEnumerator ArrayProperty(JsonElement item, string key, string path)
+    {
+        var value = Property(item, key, path);
+        return value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : throw Invalid(path + "." + key, "expected an array");
+    }
+
+    private static string StringProperty(JsonElement item, string key, string path, bool allowEmpty = false)
+    {
+        var value = Property(item, key, path);
+        if (value.ValueKind != JsonValueKind.String)
+            throw Invalid(path + "." + key, "expected a string");
+        var text = value.GetString()!.Trim();
+        if (!allowEmpty && text.Length == 0)
+            throw Invalid(path + "." + key, "must not be empty");
+        return text;
+    }
+
+    private static InvalidDataException Invalid(string path, string reason) => new($"{path}: {reason}.");
+}

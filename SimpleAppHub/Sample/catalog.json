@@ -1,0 +1,23 @@
+{
+  "apps": [
+    {
+      "id": "simpleapphub.welcome",
+      "name": "Welcome Guide",
+      "publisher": "SimpleAppHub",
+      "category": "Getting started",
+      "description": "A small offline guide. Install it to try a portable package, then open it from the Installed tab.",
+      "repository": "https://github.com/zezba9000/SimpleAppHub",
+      "versions": [
+        {
+          "version": "1.0",
+          "channel": "Release",
+          "packages": [
+            "packages/winX-x64.zip", "packages/winX-arm64.zip",
+            "packages/linuxX-x64.zip", "packages/linuxX-arm64.zip",
+            "packages/macosX-x64.zip", "packages/macosX-arm64.zip"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
@@ -13,6 +14,20 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="SimpleAppHub.Tests" />
     <ProjectReference Include="..\SimpleAppHub.Plugin\SimpleAppHub.Plugin.csproj" />
+    <ProjectReference Include="..\SimpleAppHub.Plugin.CodeRepos\SimpleAppHub.Plugin.CodeRepos.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="Sample/catalog.json" CopyToOutputDirectory="PreserveNewest" />
+    <_SampleAsset Include="winX-x64;winX-arm64;linuxX-x64;linuxX-arm64;macosX-x64;macosX-arm64" />
+    <_SampleFile Include="Sample/WelcomeGuide/*" />
+    <Content Include="@(_SampleAsset->'$(IntermediateOutputPath)Sample/%(Identity).zip')"
+             Link="Sample/packages/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildSamplePackages" BeforeTargets="PrepareForBuild"
+          Inputs="@(_SampleFile);$(MSBuildProjectFullPath)" Outputs="@(_SampleAsset->'$(IntermediateOutputPath)Sample/%(Identity).zip')">
+    <MakeDir Directories="$(IntermediateOutputPath)Sample" />
+    <ZipDirectory SourceDirectory="Sample/WelcomeGuide" DestinationFile="$(IntermediateOutputPath)Sample/%(_SampleAsset.Identity).zip" Overwrite="true" />
+  </Target>
 </Project>

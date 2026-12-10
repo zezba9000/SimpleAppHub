@@ -9,7 +9,8 @@ public sealed partial class KritaSource : IAppSourcePlugin, IPluginSettings
     private const string Attic = "https://download.kde.org/Attic/krita/";
     private const string Unstable = "https://download.kde.org/unstable/krita/";
     private static readonly AppInfo Krita = new("krita", "Krita", "Krita Foundation", "Graphics",
-        "Free and open-source digital painting and illustration software.", new Uri("https://invent.kde.org/graphics/krita"));
+        "Free and open-source digital painting and illustration software.", new Uri("https://invent.kde.org/graphics/krita"))
+        { Website = new Uri("https://krita.org/") };
     private static readonly IReadOnlyList<AppInfo> Catalog = [Krita];
 
     private readonly HttpClient _client;

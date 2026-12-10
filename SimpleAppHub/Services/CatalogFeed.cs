@@ -8,6 +8,7 @@ internal sealed class CatalogApp(AppInfo app, CatalogFeed feed)
 {
     public AppInfo App { get; } = app;
     public CatalogFeed Feed { get; } = feed;
+    public Uri? Website => WebsiteIcons.IsWeb(App.Website) ? App.Website : null;
 }
 
 internal sealed class CatalogFeed(Uri address, Func<IAppSourcePlugin> createSource)

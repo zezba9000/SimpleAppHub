@@ -6,6 +6,7 @@
       "publisher": "SimpleAppHub",
       "category": "Getting started",
       "description": "A small offline guide. Install it to try a portable package, then open it from the Installed tab.",
+      "website": "https://github.com/zezba9000/SimpleAppHub",
       "repository": "https://github.com/zezba9000/SimpleAppHub",
       "versions": [
         {

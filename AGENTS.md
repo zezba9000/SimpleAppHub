@@ -99,6 +99,7 @@ Located in `SimpleAppHub.Plugin`:
 - Consumes a JSON catalog URL that lists apps with:
   - Name, publisher, category, description
   - GitHub or GitLab repository source
+  - Optional `website` for the Catalog row's homepage link and favicon. Installed rows use local launcher artwork even when the source is disabled.
 - Parses release assets matching the expected zip naming convention.
 - Responsible for platform detection and mismatch warnings.
 

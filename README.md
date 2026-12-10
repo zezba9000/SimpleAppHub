@@ -10,6 +10,8 @@ SimpleAppHub is an Avalonia desktop app for browsing catalogs and installing, la
 
 The [default catalog](https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json) lists [TestApp](https://github.com/zezba9000/SimpleAppHub.TestApp/releases) and [Passenger IDE](https://github.com/Zaneris/passenger/releases). Passenger uses its upstream portable Windows and macOS ZIPs and Linux `.tar.gz` builds, without running a platform installer. You can remove this feed in **Settings → Catalog sources**. Choose **Restore default catalog** there to add it back without typing the URL. Only the bundled offline Welcome Guide catalog is protected.
 
+Catalog rows with a project homepage show a **Website** link and load the site's icon in the background. **Installed** looks for artwork in that installed copy instead: an embedded Windows EXE icon, a macOS bundle icon, or a Linux icon associated with the launcher. No website or running app is needed. When no icon is available, the row shows a generic app symbol.
+
 URL catalogs are cached between launches. The hub uses the server's freshness lifetime (`Cache-Control: max-age` or `Expires`), or five minutes when no lifetime is supplied. Once the copy expires, the hub uses `ETag` or `Last-Modified` when available: an unchanged catalog needs only a `304 Not Modified` response. Without either validator, checking requires downloading the JSON again. **Reload selected** checks immediately, even when the copy is fresh.
 
 The hub honors `no-store` and `no-cache`. If a server is temporarily unavailable and its policy permits using an older copy, the hub shows the cached catalog with a notice. This cache is for catalog JSON only, not package ZIPs or local catalog files.
@@ -40,6 +42,8 @@ Pinned versions and tracked channels get separate entries, as do copies in diffe
 ## Mapping custom release filenames
 
 Code Repos catalogs are repository pointers. A minimal live catalog is `{"apps":[{"repository":"https://github.com/owner/project"}]}`. Public `gitlab.com` projects, including subgroups, work too. You can set a stable `id` and add `name`, `publisher`, `category` and `description` for display. Keep the same ID when migrating an existing catalog so tracked installs can still update.
+
+Set the optional `website` field to the app's public HTTP(S) homepage (for example, `"website": "https://passenger-ide.net/"`). It is separate from `repository`, which still supplies releases. If the homepage has no usable favicon, `iconUrl` can point directly to a public PNG or ICO. Both fields are optional for repository pointers and explicit catalogs.
 
 Published release assets named `win11-x64.zip`, `linuxX-arm64.zip`, etc. work without any mapping. For other names, set `packageTargets` **once on the app**, not once per release. Each `asset` matches an uploaded filename exactly; `{tag}` is the original tag and `{version}` drops a leading `v` before a digit. For example:
 

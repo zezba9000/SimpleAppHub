@@ -7,6 +7,7 @@ namespace GreetingPlugin;
 // A complete offline source. No Avalonia or desktop host reference is needed.
 public sealed class GreetingSource : IAppSourcePlugin, IPluginSettings
 {
+    private static readonly Uri ProjectPage = new("https://github.com/zezba9000/SimpleAppHub");
     public string Id => "example.greeting";
     public string Name => "Greeting guide";
     public IReadOnlyList<PluginSetting> Settings { get; } = [new("greeting", "Greeting", "Hello from a plugin!")];
@@ -16,7 +17,7 @@ public sealed class GreetingSource : IAppSourcePlugin, IPluginSettings
 
     public Task<IReadOnlyList<AppInfo>> GetCatalogAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<AppInfo>>([new("example.greeting.guide", "Greeting Guide", "Example", "Guides",
-            _greeting, new Uri("https://github.com/zezba9000/SimpleAppHub"))]);
+            _greeting, ProjectPage) { Website = ProjectPage }]);
 
     public Task<IReadOnlyList<AppVersion>> GetVersionsAsync(AppInfo app, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<AppVersion>>([new("1.0", ReleaseChannel.Release,

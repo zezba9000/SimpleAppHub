@@ -45,6 +45,10 @@ internal static class Program
         (string Name, Func<Task> Run)[] scenarios =
         [
             ("Catalog, release order, package download and platform warnings", CatalogAsync),
+            ("Optional catalog and plugin project websites", CatalogWebsiteTests.RunAsync),
+            ("Website icon discovery, decoding and fallback", WebsiteIconTests.RunAsync),
+            ("Installed icons from package-local launchers and artwork", InstalledIconTests.RunAsync),
+            ("Catalog website links, asynchronous row icons and offline installed artwork", IconRowsTests.RunAsync),
             ("Source menu policies and third-party opt-in default", SourceMenuPoliciesAsync),
             ("Application menu file formats, targets and ownership", AppMenuFileTests.RunAsync),
             ("Application menu entries across install, repair, update and uninstall", MenuLifecycleTests.RunAsync),

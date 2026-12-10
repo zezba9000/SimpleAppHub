@@ -9,7 +9,11 @@ public sealed partial class BlenderSource : IAppSourcePlugin, IPluginSettings
     private static readonly Uri ReleaseRoot = new("https://download.blender.org/release/");
     private static readonly AppInfo Blender = new("blender", "Blender", "Blender Foundation", "Graphics",
         "Free and open-source 3D creation suite for modeling, animation, rendering and more.",
-        new Uri("https://projects.blender.org/blender/blender"));
+        new Uri("https://projects.blender.org/blender/blender"))
+    {
+        Website = new Uri("https://www.blender.org/"),
+        IconUrl = new Uri("https://docs.blender.org/manual/en/latest/_static/favicon.png")
+    };
     private static readonly IReadOnlyList<AppInfo> Catalog = [Blender];
     // The upstream index goes back to Blender 1.0. Only request recent series, once Blender is selected.
     private const int RecentSeries = 6;

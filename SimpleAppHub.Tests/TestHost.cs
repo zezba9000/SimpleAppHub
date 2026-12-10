@@ -9,6 +9,12 @@ internal static class TestHost
 
     internal static AppInstaller Installer(string sandbox) => new(new AppMenuShortcuts(MenuDirectory(sandbox)));
 
-    internal static MainWindow Window(string settingsFile, HttpMessageHandler handler) =>
-        new(settingsFile, handler, installer: Installer(Path.GetDirectoryName(settingsFile)!));
+    internal static MainWindow Window(string settingsFile, HttpMessageHandler handler, HttpMessageHandler? icons = null) =>
+        new(settingsFile, handler, installer: Installer(Path.GetDirectoryName(settingsFile)!), iconHandler: icons ?? new NoIcons());
+
+    private sealed class NoIcons : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+    }
 }

@@ -142,12 +142,23 @@ public partial class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSo
                 fallback != null && !item.TryGetProperty(key, out _) ? fallback : StringProperty(item, key, path, allowEmpty);
             var id = Field("id", project == null ? null : $"{repositoryUri.Host}/{project}");
             var app = new AppInfo(id, Field("name", project?.Split('/')[^1]), Field("publisher", project?.Split('/')[0]),
-                Field("category", project == null ? null : "Other"), Field("description", project == null ? null : "", allowEmpty: true), repositoryUri);
+                Field("category", project == null ? null : "Other"), Field("description", project == null ? null : "", allowEmpty: true), repositoryUri)
+                { Website = OptionalWebUrl(item, "website", path), IconUrl = OptionalWebUrl(item, "iconUrl", path) };
             if (!versions.TryAdd(id, source))
                 throw Invalid(path + ".id", $"duplicate app ID '{id}'");
             apps.Add(app);
         }
         return new Snapshot(apps.AsReadOnly(), versions);
+    }
+
+    private static Uri? OptionalWebUrl(JsonElement app, string field, string path)
+    {
+        if (!app.TryGetProperty(field, out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        if (value.ValueKind != JsonValueKind.String || !Uri.TryCreate(value.GetString(), UriKind.Absolute, out var uri) ||
+            !IsHttp(uri) || uri.Host.Length == 0 || uri.UserInfo.Length != 0 || !uri.IsWellFormedOriginalString())
+            throw Invalid(path + "." + field, "expected an absolute HTTP(S) URL with a host and no credentials");
+        return uri;
     }
 
     private IReadOnlyList<AppVersion> ParseVersions(JsonElement app, string appPath, CancellationToken token)

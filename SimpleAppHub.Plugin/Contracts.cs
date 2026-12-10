@@ -2,7 +2,13 @@ namespace SimpleAppHub.Plugin;
 
 public enum ReleaseChannel { Release, Beta, Alpha, Testing }
 
-public sealed record AppInfo(string Id, string Name, string Publisher, string Category, string Description, Uri Repository);
+public sealed record AppInfo(string Id, string Name, string Publisher, string Category, string Description, Uri Repository)
+{
+    /// <summary>Optional public project homepage. Use an absolute HTTP(S) URL without credentials.</summary>
+    public Uri? Website { get; init; }
+    /// <summary>Optional direct artwork URL for sites that don't expose a usable favicon.</summary>
+    public Uri? IconUrl { get; init; }
+}
 
 public sealed record AppVersion(string Version, ReleaseChannel Channel, IReadOnlyList<AppPackage> Packages);
 

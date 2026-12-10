@@ -14,6 +14,7 @@ namespace SimpleAppHub;
 public partial class MainWindow : Window
 {
     private readonly HttpClient _client;
+    internal AppIcons Icons { get; }
     private readonly CookieContainer? _cookies;
     private readonly AppInstaller _installer;
     private readonly string _settingsFile;
@@ -50,12 +51,14 @@ public partial class MainWindow : Window
     }
 #endif
 
-    internal MainWindow(string settingsFile, HttpMessageHandler handler, string? cacheDirectory = null, AppInstaller? installer = null)
+    internal MainWindow(string settingsFile, HttpMessageHandler handler, string? cacheDirectory = null,
+        AppInstaller? installer = null, HttpMessageHandler? iconHandler = null)
     {
         _installer = installer ?? new AppInstaller();
         _settingsFile = settingsFile;
         _catalogCacheDirectory = cacheDirectory ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsFile))!, "catalog-cache");
         _client = new HttpClient(handler);
+        Icons = new AppIcons(iconHandler, _windowLifetime.Token);
         _cookies = handler is HttpClientHandler { UseCookies: true } http ? http.CookieContainer : null;
         InitializeComponent();
         _pluginStore = new PluginStore(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsFile))!, "Plugins"));
@@ -122,6 +125,7 @@ public partial class MainWindow : Window
             _windowLifetime.Cancel();
             _versionRequest?.Cancel();
             CancelFeedLoads(_feedLoads.Keys);
+            Icons.Dispose();
             _client.Dispose();
             _pluginStore.Dispose();
         };

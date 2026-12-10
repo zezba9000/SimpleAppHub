@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using SimpleAppHub.Plugin;
@@ -16,7 +17,8 @@ internal sealed class HubFixture : IDisposable
     public const string Metadata = "<metadata><launch>readme.txt</launch></metadata>";
     public string DirectoryPath { get; } = Directory.CreateTempSubdirectory("SimpleAppHub-tests-").FullName;
     public string Root => Path.Combine(DirectoryPath, "apps");
-    public string ForeignPackage => OperatingSystem.IsWindows() ? "linuxX-x64.zip" : "winX-x64.zip";
+    public string NativePackage { get; }
+    public string OtherArchPackage { get; }
     public IAppSourcePlugin Source { get; }
     private readonly FixtureHandler handler = new();
     private readonly HttpClient client;
@@ -26,29 +28,40 @@ internal sealed class HubFixture : IDisposable
         Directory.CreateDirectory(Root);
         client = new HttpClient(handler);
         Source = new CodeReposSource(client, CatalogUri);
+        var os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsLinux() ? "linux" :
+            OperatingSystem.IsMacOS() ? "macos" : throw new PlatformNotSupportedException();
+        var arch = RuntimeInformation.OSArchitecture;
+        NativePackage = $"{os}X-{arch.ToString().ToLowerInvariant()}.zip";
+        OtherArchPackage = $"{os}X-{(arch == Architecture.Arm64 ? "x64" : "arm64")}.zip";
+        string[] packages = [NativePackage, OtherArchPackage];
+        SetCatalog(("2.0", "Beta", packages), ("1.0", "Release", packages));
+        SetPackage("1.0", PortableZip("one"));
+        SetPackage("2.0", PortableZip("two"));
+    }
+
+    public void SetCatalog(params (string Version, string Channel, string[] Files)[] releases)
+    {
         var catalog = new
         {
             apps = new[] { new
             {
                 id = "demo", name = "Demo", publisher = "p", category = "c", description = "d",
                 repository = "https://github.com/org/repo",
-                versions = new[] { ("2.0", "Beta"), ("1.0", "Release") }.Select(release => new
+                versions = releases.Select(release => new
                 {
-                    version = release.Item1, channel = release.Item2,
-                    packages = new[] { $"packages/{release.Item1}/winX-x64.zip", $"packages/{release.Item1}/linuxX-x64.zip" }
+                    version = release.Version, channel = release.Channel,
+                    packages = release.Files.Select(name => $"packages/{release.Version}/{name}")
                 })
             } }
         };
         handler.Set(CatalogUri, JsonSerializer.SerializeToUtf8Bytes(catalog), "application/json");
-        SetPackage("1.0", PortableZip("one"));
-        SetPackage("2.0", PortableZip("two"));
     }
 
     public Uri AssetUri(string version, string fileName) => new(CatalogUri, $"packages/{version}/{fileName}");
 
     public void SetPackage(string version, byte[] bytes)
     {
-        foreach (var fileName in new[] { "winX-x64.zip", "linuxX-x64.zip" })
+        foreach (var fileName in new[] { NativePackage, OtherArchPackage })
             handler.Set(AssetUri(version, fileName), bytes, "application/zip");
     }
 
@@ -56,7 +69,7 @@ internal sealed class HubFixture : IDisposable
     {
         var app = (await Source.GetCatalogAsync()).Single();
         var release = (await Source.GetVersionsAsync(app)).Single(v => v.Version == version);
-        return new InstallRequest(app, release, release.Packages.Single(p => p.FileName == ForeignPackage), Root);
+        return new InstallRequest(app, release, release.Packages.Single(p => p.FileName == NativePackage), Root);
     }
 
     public string VersionDirectory(string version) => Path.Combine(Root, "Demo", version);

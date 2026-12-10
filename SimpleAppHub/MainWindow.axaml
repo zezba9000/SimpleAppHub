@@ -1,9 +1,10 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:p="using:SimpleAppHub.Plugin"
+        xmlns:s="using:SimpleAppHub.Services"
         x:Class="SimpleAppHub.MainWindow"
         Title="SimpleAppHub" Width="980" Height="710" MinWidth="780" MinHeight="600"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen" Icon="/Assets/AppIcon.png">
     <Grid Margin="24" RowDefinitions="Auto,*,Auto" RowSpacing="16">
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
             <TextBlock Text="SimpleAppHub" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -22,11 +23,12 @@
                         <TextBlock x:Name="ResultCount" FontWeight="SemiBold" />
                         <ListBox Grid.Row="1" x:Name="Apps">
                             <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="p:AppInfo">
+                                <DataTemplate x:DataType="s:CatalogApp">
                                     <StackPanel Margin="4" Spacing="2">
-                                        <TextBlock Text="{CompiledBinding Name}" FontSize="17" FontWeight="SemiBold" />
-                                        <TextBlock Text="{CompiledBinding Publisher}" />
-                                        <TextBlock Text="{CompiledBinding Description}" TextWrapping="Wrap" Opacity="0.8" />
+                                        <TextBlock Text="{CompiledBinding App.Name}" FontSize="17" FontWeight="SemiBold" />
+                                        <TextBlock Text="{CompiledBinding App.Publisher}" />
+                                        <TextBlock Text="{CompiledBinding App.Description}" TextWrapping="Wrap" Opacity="0.8" />
+                                        <TextBlock Text="{CompiledBinding Feed.Label}" TextTrimming="CharacterEllipsis" FontSize="12" Opacity="0.7" />
                                     </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
@@ -70,10 +72,17 @@
             <TabItem Header="Settings">
                 <ScrollViewer>
                     <StackPanel Margin="0,14,0,0" Spacing="10" MaxWidth="720" HorizontalAlignment="Left">
-                        <TextBlock Text="Catalog source" FontSize="18" FontWeight="SemiBold" />
-                        <TextBlock Text="Enter a JSON catalog URL or an absolute file path. Leave blank for the bundled Welcome Guide." TextWrapping="Wrap" />
-                        <TextBox x:Name="CatalogAddress" PlaceholderText="Bundled sample catalog" />
-                        <Button x:Name="LoadCatalog" Content="Load catalog" />
+                        <TextBlock Text="Catalog sources" FontSize="18" FontWeight="SemiBold" />
+                        <TextBlock Text="Apps from these catalogs appear together. The bundled sample is always included." TextWrapping="Wrap" />
+                        <ListBox x:Name="CatalogList" MaxHeight="145" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="ReloadCatalog" Content="Reload selected" />
+                            <Button x:Name="RemoveCatalog" Content="Remove selected" />
+                        </StackPanel>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox x:Name="CatalogAddress" PlaceholderText="JSON catalog URL or absolute file path" />
+                            <Button Grid.Column="1" x:Name="AddCatalog" Content="Add catalog" />
+                        </Grid>
                         <TextBlock Margin="0,16,0,0" Text="Install locations" FontSize="18" FontWeight="SemiBold" />
                         <TextBlock Text="The location selected above is used for installation and the Installed tab. Removing a location from this list leaves its files on disk." TextWrapping="Wrap" />
                         <TextBox x:Name="NewRoot" PlaceholderText="Absolute folder path" />

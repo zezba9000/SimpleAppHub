@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -19,6 +20,7 @@
     <ProjectReference Include="..\SimpleAppHub.Plugin.CodeRepos\SimpleAppHub.Plugin.CodeRepos.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <AvaloniaResource Include="Assets/AppIcon.png" />
     <Content Include="Sample/catalog.json" CopyToOutputDirectory="PreserveNewest" />
     <_SampleAsset Include="winX-x64;winX-arm64;linuxX-x64;linuxX-arm64;macosX-x64;macosX-arm64" />
     <_SampleFile Include="Sample/WelcomeGuide/*" />

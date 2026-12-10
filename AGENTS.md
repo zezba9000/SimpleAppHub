@@ -28,7 +28,9 @@ The first milestone is a working catalog-to-install flow. To try it without a se
 3. In **Installed**, launch the guide. Close and reopen the hub: the version should still be listed.
 4. Repair the version from **Catalog**, or uninstall it from **Installed**. Other version folders should remain untouched.
 
-`SimpleAppHub/Sample/catalog.json` is the reference catalog. It contains an `apps` array; each app has an `id`, display metadata, a `repository`, and `versions` in newest-first order. Each version lists its `version`, `channel`, and `packages` (zip URLs or paths relative to the catalog). Set the catalog URL or absolute file path in Settings; leave it blank to return to the sample. The build generates the sample zips from `SimpleAppHub/Sample/WelcomeGuide/`.
+`SimpleAppHub/Sample/catalog.json` is the reference catalog. It contains an `apps` array; each app has an `id`, display metadata, a `repository`, and `versions` in newest-first order. Each version lists its `version`, `channel`, and `packages` (zip URLs or paths relative to the catalog). The build generates the sample zips from `SimpleAppHub/Sample/WelcomeGuide/`.
+
+In **Settings → Catalog sources**, add JSON catalogs by HTTP(S) URL or absolute file path. The Catalog tab searches all sources together; each result names its source. Reload or remove user-added catalogs without affecting installed apps. The bundled sample is always present and cannot be removed.
 
 For this milestone, catalog authors list assets explicitly. The source plugin handles fetching and compatibility; it does not query host release APIs. The desktop installer owns version directories. The library is discovered from disk, independently of whether a catalog is online.
 
@@ -58,7 +60,7 @@ Package scripts run as the current user, in the installed version directory. Use
 - Platform naming:
   - Specific: `win11-x64.zip`, `win11-x86.zip`, `linux-x64.zip`, etc.
   - Generic (any OS version): `winX-x64.zip`, `linuxX-x64.zip`, etc.
-- If a platform-specific package does not match the current system, warn the user but allow them to proceed or cancel.
+- Offer only packages for the current OS family. Within that family, keep all published architectures visible; warn on a mismatched architecture or OS version and allow the user to proceed or cancel.
 - Every zip **must** contain a `metadata.xml` defining:
   - Launch file/script
   - Optional description and other metadata

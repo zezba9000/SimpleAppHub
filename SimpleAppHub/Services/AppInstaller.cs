@@ -12,7 +12,7 @@ namespace SimpleAppHub.Services;
 
 public sealed class AppInstaller : IAppInstaller
 {
-    private sealed record Ownership(string AppId, string Name, string Version, string Launch);
+    private sealed record Ownership(string AppId, string Name, string Version, string Launch, string? CatalogKey = null);
     private static readonly SemaphoreSlim Changes = new(1, 1);
 
     public IReadOnlyList<InstalledApp> ListInstalled(string root)
@@ -36,7 +36,7 @@ public sealed class AppInstaller : IAppInstaller
                         var launch = Path.Combine(dir, RelativePath(owner.Launch));
                         RejectLinks(launch);
                         // A missing executable is still an installed app that can be repaired.
-                        result.Add(new InstalledApp(owner.AppId, owner.Name, owner.Version, root, launch));
+                        result.Add(new InstalledApp(owner.AppId, owner.Name, owner.Version, root, launch) { CatalogKey = owner.CatalogKey });
                     }
                     catch (Exception ex) when (Unreadable(ex)) { }
                 }
@@ -99,9 +99,9 @@ public sealed class AppInstaller : IAppInstaller
                     token.ThrowIfCancellationRequested();
                     // The marker is the commit point; archives aren't allowed to supply it.
                     using (var file = new FileStream(Path.Combine(dir, Marker), FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                        JsonSerializer.Serialize(file, new Ownership(request.App.Id, request.App.Name, request.Version.Version, relative));
+                        JsonSerializer.Serialize(file, new Ownership(request.App.Id, request.App.Name, request.Version.Version, relative, request.CatalogKey));
                     restoreBackup = false;
-                    return new InstalledApp(request.App.Id, request.App.Name, request.Version.Version, root, launch);
+                    return new InstalledApp(request.App.Id, request.App.Name, request.Version.Version, root, launch) { CatalogKey = request.CatalogKey };
                 }
                 catch (Exception original)
                 {
@@ -135,7 +135,7 @@ public sealed class AppInstaller : IAppInstaller
         void CheckDestination()
         {
             RejectLinks(dir);
-            if (repair) RequireOwner(dir, request.App.Id, request.App.Name, request.Version.Version);
+            if (repair) RequireOwner(dir, request.App.Id, request.App.Name, request.Version.Version, request.CatalogKey);
             else if (Attributes(dir) != null) throw new IOException($"Installation destination already exists: '{dir}'.");
         }
     }
@@ -147,7 +147,7 @@ public sealed class AppInstaller : IAppInstaller
         await Changes.WaitAsync(cancellationToken);
         try
         {
-            RequireOwner(dir, app.AppId, app.Name, app.Version);
+            RequireOwner(dir, app.AppId, app.Name, app.Version, app.CatalogKey);
             await RunScriptAsync(dir, "uninstall", cancellationToken);
             RejectLinks(dir);
             if (Attributes(dir) == null) return; // A scripted uninstaller can remove itself.
@@ -200,9 +200,10 @@ public sealed class AppInstaller : IAppInstaller
         return owner;
     }
 
-    private static void RequireOwner(string dir, string appId, string name, string version)
+    private static void RequireOwner(string dir, string appId, string name, string version, string? catalogKey)
     {
-        if (ReadOwner(dir, name, version).AppId != appId)
+        var owner = ReadOwner(dir, name, version);
+        if (owner.AppId != appId || (owner.CatalogKey is not null && owner.CatalogKey != catalogKey))
             throw new InvalidDataException($"'{dir}' belongs to a different app.");
     }
 

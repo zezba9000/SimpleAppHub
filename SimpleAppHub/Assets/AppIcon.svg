@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>SimpleAppHub parcel</title>
+  <path fill="#142947" stroke="#142947" stroke-width="4" stroke-linejoin="round"
+        d="M32 4 L58 18 L58 46 L32 60 L6 46 L6 18 Z"/>
+  <path fill="#64DDE3" d="M32 4 L58 18 L32 32 L6 18 Z"/>
+  <path fill="#3486CF" d="M6 18 L32 32 L32 60 L6 46 Z"/>
+  <path fill="#3556A6" d="M32 32 L58 18 L58 46 L32 60 Z"/>
+  <path fill="#D6FAF4" d="M15 13.15 L23 8.85 L49 22.85 L41 27.15 Z"/>
+  <path fill="#93E4E4" d="M41 27.15 L49 22.85 L49 35 L45 34.6 L41 39.3 Z"/>
+  <path fill="none" stroke="#142947" stroke-width="2.8" stroke-linejoin="round"
+        d="M6 18 L32 32 L58 18 M32 32 L32 60"/>
+</svg>

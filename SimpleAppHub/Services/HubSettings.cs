@@ -2,7 +2,8 @@ using System.Text.Json;
 
 namespace SimpleAppHub.Services;
 
-internal sealed record HubSettings(string Catalog, string[] Roots, string ActiveRoot)
+// Only user-added catalogs are persisted. The bundled catalog is always present.
+internal sealed record HubSettings(string[] Catalogs, string[] Roots, string ActiveRoot)
 {
     internal static readonly string DefaultFile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SimpleAppHub", "settings.json");
@@ -14,7 +15,7 @@ internal sealed record HubSettings(string Catalog, string[] Roots, string Active
         string root = OperatingSystem.IsWindows()
             ? Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "SimpleAppHub")
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SimpleAppHub", "apps");
-        return new("", [root], root);
+        return new([], [root], root);
     }
 
     public static string NormalizeRoot(string path)
@@ -24,26 +25,46 @@ internal sealed record HubSettings(string Catalog, string[] Roots, string Active
         return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
     }
 
-    public Uri CatalogUri()
+    public static Uri SampleCatalog { get; } = new(Path.Combine(AppContext.BaseDirectory, "Sample", "catalog.json"));
+
+    public static Uri ParseCatalog(string address)
     {
-        if (string.IsNullOrWhiteSpace(Catalog))
-            return new Uri(Path.Combine(AppContext.BaseDirectory, "Sample", "catalog.json"));
-        if (Path.IsPathFullyQualified(Catalog))
-            return new Uri(Path.GetFullPath(Catalog));
-        if (Uri.TryCreate(Catalog, UriKind.Absolute, out Uri? uri) && (uri.Scheme is "http" or "https" || uri.IsFile))
-            return uri;
+        address = address.Trim();
+        if (Path.IsPathFullyQualified(address))
+            return new Uri(Path.GetFullPath(address));
+        if (Uri.TryCreate(address, UriKind.Absolute, out Uri? uri))
+        {
+            if (uri.IsFile && !uri.IsUnc && Path.IsPathFullyQualified(uri.LocalPath))
+                return new Uri(Path.GetFullPath(uri.LocalPath));
+            if (uri.Scheme is "http" or "https") return new UriBuilder(uri) { Fragment = "" }.Uri;
+        }
         throw new FormatException("Enter an HTTP(S) catalog URL or an absolute local path.");
     }
+
+    public static bool SameCatalog(Uri a, Uri b) => a.IsFile && b.IsFile
+        ? PathComparer.Equals(a.LocalPath, b.LocalPath)
+        : a.AbsoluteUri == b.AbsoluteUri;
 
     public static HubSettings Load(string file)
     {
         if (!File.Exists(file)) return Defaults();
-        HubSettings? settings = JsonSerializer.Deserialize<HubSettings>(File.ReadAllText(file));
+        using var document = JsonDocument.Parse(File.ReadAllText(file));
+        var json = document.RootElement;
+        HubSettings? settings = json.Deserialize<HubSettings>();
         if (settings?.Roots is not { Length: > 0 })
             throw new InvalidDataException("Settings contain no installation locations.");
         string[] roots = settings.Roots.Select(NormalizeRoot).Distinct(PathComparer).ToArray();
         string active = NormalizeRoot(settings.ActiveRoot);
-        return settings with { Roots = roots, ActiveRoot = roots.FirstOrDefault(r => PathComparer.Equals(r, active)) ?? roots[0] };
+        // Earlier versions stored a single Catalog path/URL (or "" for the sample).
+        var addresses = settings.Catalogs ?? (json.TryGetProperty("Catalog", out var legacy) && legacy.ValueKind == JsonValueKind.String
+            ? [legacy.GetString()!] : Array.Empty<string>());
+        var catalogs = new List<Uri>();
+        foreach (string address in addresses.Where(a => !string.IsNullOrWhiteSpace(a)))
+        {
+            var uri = ParseCatalog(address);
+            if (!SameCatalog(uri, SampleCatalog) && !catalogs.Any(c => SameCatalog(c, uri))) catalogs.Add(uri);
+        }
+        return new(catalogs.Select(c => c.AbsoluteUri).ToArray(), roots, roots.FirstOrDefault(r => PathComparer.Equals(r, active)) ?? roots[0]);
     }
 
     public void Save(string file)

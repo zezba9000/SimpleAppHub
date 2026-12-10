@@ -139,11 +139,13 @@ public class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSourcePlug
             if (!IsHttp(uri))
                 GetLocalPackagePath(uri, path);
             var fileName = Uri.UnescapeDataString(uri.Segments[^1]);
-            if (!PackageTarget.TryGetWarning(fileName, out var warning))
+            var availability = PackageTarget.Classify(fileName, out var warning);
+            if (availability == PackageAvailability.Unrecognized)
                 continue;
             if (!names.Add(fileName))
                 throw Invalid(path, $"duplicate package filename '{fileName}'");
-            packages.Add(new AppPackage(fileName, uri, warning));
+            if (availability == PackageAvailability.HostOS)
+                packages.Add(new AppPackage(fileName, uri, warning));
         }
         return packages.AsReadOnly();
     }

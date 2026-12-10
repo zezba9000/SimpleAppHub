@@ -8,10 +8,16 @@ public sealed record AppVersion(string Version, ReleaseChannel Channel, IReadOnl
 
 public sealed record AppPackage(string FileName, Uri DownloadUri, string? PlatformWarning);
 
-public sealed record InstallRequest(AppInfo App, AppVersion Version, AppPackage Package, string Root);
+public sealed record InstallRequest(AppInfo App, AppVersion Version, AppPackage Package, string Root)
+{
+    public string? CatalogKey { get; init; }
+}
 
 /// <summary>Root is the install location; LaunchFile is the resolved absolute path inside the version directory.</summary>
-public sealed record InstalledApp(string AppId, string Name, string Version, string Root, string LaunchFile);
+public sealed record InstalledApp(string AppId, string Name, string Version, string Root, string LaunchFile)
+{
+    public string? CatalogKey { get; init; }
+}
 
 public interface IPlugin
 {

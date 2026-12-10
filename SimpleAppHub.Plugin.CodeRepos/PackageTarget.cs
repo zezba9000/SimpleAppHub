@@ -3,19 +3,20 @@ using System.Text.RegularExpressions;
 
 namespace SimpleAppHub.Plugin.CodeRepos;
 
+internal enum PackageAvailability { Unrecognized, ForeignOS, HostOS }
+
 internal static partial class PackageTarget
 {
     [GeneratedRegex(@"\A(?<os>win|windows|linux|macos|mac|osx)(?<version>x|[0-9]+(?:\.[0-9]+){0,3})?-(?<arch>[a-z][a-z0-9]*)\.zip\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AssetName();
 
-    // A recognized but incompatible asset is still offered, with a warning.
-    internal static bool TryGetWarning(string fileName, out string? warning)
+    internal static PackageAvailability Classify(string fileName, out string? warning)
     {
         warning = null;
         var match = AssetName().Match(fileName);
         if (!match.Success || !Enum.TryParse<Architecture>(match.Groups["arch"].Value, true, out var arch))
-            return false;
+            return PackageAvailability.Unrecognized;
 
         var os = match.Groups["os"].Value.ToLowerInvariant() switch
         {
@@ -24,7 +25,7 @@ internal static partial class PackageTarget
             _ => "Linux"
         };
         var hostOS = OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" :
-            OperatingSystem.IsMacOS() ? "macOS" : RuntimeInformation.OSDescription;
+            OperatingSystem.IsMacOS() ? "macOS" : null;
         var hostVersion = Environment.OSVersion.Version;
         // Windows 11 still identifies itself as NT 10.0; build 22000 starts the Windows 11 line.
         var major = OperatingSystem.IsWindows() && hostVersion.Major == 10 && hostVersion.Build >= 22000
@@ -39,18 +40,21 @@ internal static partial class PackageTarget
             for (var i = 0; i < parts.Length; ++i)
             {
                 if (!int.TryParse(parts[i], out var part))
-                    return false;
+                    return PackageAvailability.Unrecognized;
                 versionMatches &= part == hostParts[i];
             }
         }
 
+        if (os != hostOS)
+            return PackageAvailability.ForeignOS;
+
         var hostArch = RuntimeInformation.OSArchitecture;
-        if (os != hostOS || arch != hostArch || !versionMatches)
+        if (arch != hostArch || !versionMatches)
         {
             var target = specific ? $"{os} {version}" : os;
             warning = $"Package targets {target} {arch}; this system is {hostOS} {major}.{hostVersion.Minor}" +
                 $" (OS version {hostVersion}, {hostArch}).";
         }
-        return true;
+        return PackageAvailability.HostOS;
     }
 }

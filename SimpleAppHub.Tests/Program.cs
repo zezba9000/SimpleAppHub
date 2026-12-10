@@ -18,6 +18,7 @@ internal static class Program
         (string Name, Func<Task> Run)[] scenarios =
         [
             ("Catalog, release order, package download and platform warnings", CatalogAsync),
+            ("Host OS families, aliases and releases without host builds", CatalogHostFamilyAsync),
             ("Portable install, side-by-side update, repair, rediscovery and uninstall", LifecycleAsync),
             ("Invalid install, update and repair roll back; a corrected package succeeds", RollbackAsync),
             ("An unmanaged directory at the install destination is preserved", UnmanagedTargetAsync),
@@ -52,22 +53,41 @@ internal static class Program
         Check(versions.Select(v => (v.Version, v.Channel)).SequenceEqual(
             [("2.0", ReleaseChannel.Beta), ("1.0", ReleaseChannel.Release)]), "Wrong release order or channel.");
         var packages = versions[0].Packages;
-        Check(packages.Count == 2, "Catalog packages must remain available, including mismatches.");
-        var foreign = packages.Single(p => p.FileName == f.ForeignPackage);
-        Check(foreign.DownloadUri == f.AssetUri("2.0", f.ForeignPackage), $"Wrong package URL: {foreign.DownloadUri}");
-        Check(!string.IsNullOrWhiteSpace(foreign.PlatformWarning), "The foreign package has no platform warning.");
-        if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) &&
-            RuntimeInformation.OSArchitecture == Architecture.X64 && RuntimeInformation.ProcessArchitecture == Architecture.X64)
-        {
-            var native = packages.Single(p => p.FileName != f.ForeignPackage);
-            Check(string.IsNullOrEmpty(native.PlatformWarning), $"Matching generic x64 package warned: {native.PlatformWarning}");
-        }
+        Check(packages.Count == 2, "Both architectures in the host OS family must be offered.");
+        var native = packages.Single(p => p.FileName == f.NativePackage);
+        Check(native.PlatformWarning is null, $"Matching generic package warned: {native.PlatformWarning}");
+        var otherArch = packages.Single(p => p.FileName == f.OtherArchPackage);
+        Check(otherArch.DownloadUri == f.AssetUri("2.0", f.OtherArchPackage), $"Wrong package URL: {otherArch.DownloadUri}");
+        Check(!string.IsNullOrWhiteSpace(otherArch.PlatformWarning), "The other architecture has no platform warning.");
         byte[] expectedBytes = HubFixture.PortableZip("fixture-download");
         f.SetPackage("2.0", expectedBytes);
-        using var stream = await f.Source.OpenPackageAsync(foreign);
+        using var stream = await f.Source.OpenPackageAsync(otherArch);
         using var received = new MemoryStream();
         await stream.CopyToAsync(received);
         Check(expectedBytes.SequenceEqual(received.ToArray()), "Downloaded bytes differ from the selected package.");
+    }
+
+    private static async Task CatalogHostFamilyAsync()
+    {
+        using var f = new HubFixture();
+        var arch = RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant();
+        string[] windows = ["winX-x64.zip", "WINDOWS-arm64.zip", $"win9999.1-{arch}.zip"];
+        string[] linux = ["linuxX-x64.zip", "LINUX-arm64.zip", $"linux9999.1-{arch}.zip"];
+        string[] mac = ["macosX-x64.zip", "OSX-arm64.zip", $"mac9999.1-{arch}.zip"];
+        string[] all = [.. windows, .. linux, .. mac];
+        var host = OperatingSystem.IsWindows() ? windows : OperatingSystem.IsLinux() ? linux : mac;
+        f.SetCatalog(("3.0", "Release", all.Except(host).ToArray()), ("2.0", "Release", all));
+
+        var app = (await f.Source.GetCatalogAsync()).Single();
+        var versions = await f.Source.GetVersionsAsync(app);
+        var newest = versions.Single(v => v.Version == "3.0");
+        Check(newest.Packages.Count == 0, "A foreign-only release offered packages on this host.");
+        var available = versions.First(v => v.Packages.Count > 0);
+        Check(available.Version == "2.0", "A foreign-only release displaced the latest available update.");
+        Check(available.Packages.Select(p => p.FileName).SequenceEqual(host),
+            "The package list did not retain exactly the host-family builds in catalog order.");
+        Check(!string.IsNullOrWhiteSpace(available.Packages[^1].PlatformWarning),
+            "A native-architecture package for a different OS version must warn.");
     }
 
     private static async Task LifecycleAsync()

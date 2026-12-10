@@ -15,8 +15,7 @@ public partial class MainWindow : Window
     private readonly IAppInstaller _installer = new AppInstaller();
     private readonly string _settingsFile;
     private HubSettings _settings = HubSettings.Defaults();
-    private IAppSourcePlugin? _source;
-    private IReadOnlyList<AppInfo> _catalog = [];
+    private readonly List<CatalogFeed> _feeds = [];
     private IReadOnlyList<AppVersion> _versions = [];
     private IReadOnlyList<InstalledApp> _installed = [];
     private bool _changingLocations;
@@ -41,7 +40,11 @@ public partial class MainWindow : Window
         Update.Click += async (_, _) => await ManageAsync(Operation.Update);
         Uninstall.Click += async (_, _) => await RunAsync(UninstallAsync);
         Launch.Click += async (_, _) => await RunAsync(LaunchAsync);
-        LoadCatalog.Click += async (_, _) => await RunAsync(() => LoadCatalogAsync(CatalogAddress.Text?.Trim() ?? "", save: true));
+        CatalogList.SelectionChanged += (_, _) => RefreshActions();
+        CatalogAddress.TextChanged += (_, _) => RefreshActions();
+        AddCatalog.Click += async (_, _) => await RunAsync(AddCatalogAsync);
+        ReloadCatalog.Click += async (_, _) => await RunAsync(ReloadCatalogAsync);
+        RemoveCatalog.Click += async (_, _) => await RunAsync(RemoveCatalogAsync);
         AddRoot.Click += async (_, _) => await RunAsync(AddRootAsync);
         RemoveRoot.Click += async (_, _) => await RunAsync(RemoveRootAsync);
         Location.SelectionChanged += async (_, _) =>
@@ -60,10 +63,9 @@ public partial class MainWindow : Window
         try { _settings = HubSettings.Load(_settingsFile); }
         catch (Exception ex) { settingsError = $"Using default settings: {ex.Message}"; }
         ShowLocations();
-        CatalogAddress.Text = _settings.Catalog;
         await RunAsync(RefreshInstalledAsync);
         string? libraryError = Status.Text;
-        await RunAsync(() => LoadCatalogAsync(_settings.Catalog, save: false));
+        await RunAsync(LoadCatalogsAsync);
         Status.Text = string.Join("  ", new[] { settingsError, libraryError, Status.Text }.Where(s => !string.IsNullOrEmpty(s)));
     }
 
@@ -79,36 +81,94 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task LoadCatalogAsync(string address, bool save)
+    private CatalogFeed CreateFeed(Uri address) => new(address, new CodeReposSource(_client, address));
+
+    private async Task LoadCatalogsAsync()
     {
-        Status.Text = "Loading catalog…";
-        HubSettings settings = _settings with { Catalog = address };
-        IAppSourcePlugin source = new CodeReposSource(_client, settings.CatalogUri());
-        var catalog = await source.GetCatalogAsync();
-        if (save) settings.Save(_settingsFile);
-        _source = source;
-        _catalog = catalog;
-        _settings = settings;
-        Search.Text = "";
-        Categories.ItemsSource = new[] { "All categories" }.Concat(catalog.Select(a => a.Category)
+        Status.Text = "Loading catalogs…";
+        _feeds.Add(CreateFeed(HubSettings.SampleCatalog));
+        _feeds.AddRange(_settings.Catalogs.Select(address => CreateFeed(HubSettings.ParseCatalog(address))));
+        var results = await Task.WhenAll(_feeds.Select(async feed =>
+        {
+            try { await feed.ReloadAsync(); return null; }
+            catch (Exception ex) { return $"Could not load {feed.Label}: {ex.Message}"; }
+        }));
+        ShowCatalogs(_feeds[0]);
+        var errors = results.OfType<string>().ToArray();
+        Status.Text = errors.Length > 0 ? string.Join(Environment.NewLine, errors) : "Catalogs loaded.";
+    }
+
+    private async Task AddCatalogAsync()
+    {
+        var address = HubSettings.ParseCatalog(CatalogAddress.Text ?? "");
+        var existing = _feeds.FirstOrDefault(f => HubSettings.SameCatalog(f.Address, address));
+        if (existing != null)
+        {
+            CatalogList.SelectedItem = existing;
+            Status.Text = $"{existing.Label} is already in the catalog list.";
+            return;
+        }
+        var feed = CreateFeed(address);
+        Status.Text = $"Loading {feed.Label}…";
+        await feed.ReloadAsync();
+        SaveCatalogs(_feeds.Append(feed));
+        _feeds.Add(feed);
+        ShowCatalogs(feed);
+        CatalogAddress.Text = "";
+        Status.Text = $"Added {feed.Label}.";
+    }
+
+    private async Task ReloadCatalogAsync()
+    {
+        if (CatalogList.SelectedItem is not CatalogFeed feed) return;
+        Status.Text = $"Loading {feed.Label}…";
+        await feed.ReloadAsync();
+        ShowCatalogs(feed);
+        Status.Text = $"Reloaded {feed.Label}.";
+    }
+
+    private Task RemoveCatalogAsync()
+    {
+        if (CatalogList.SelectedItem is CatalogFeed { IsSample: false } feed)
+        {
+            SaveCatalogs(_feeds.Where(f => f != feed));
+            _feeds.Remove(feed);
+            ShowCatalogs(_feeds[0]);
+            Status.Text = $"Removed {feed.Label}. Installed apps were kept.";
+        }
+        return Task.CompletedTask;
+    }
+
+    private void SaveCatalogs(IEnumerable<CatalogFeed> feeds)
+    {
+        var next = _settings with { Catalogs = feeds.Where(f => !f.IsSample).Select(f => f.Address.AbsoluteUri).ToArray() };
+        next.Save(_settingsFile);
+        _settings = next;
+    }
+
+    private void ShowCatalogs(CatalogFeed selected)
+    {
+        CatalogList.ItemsSource = _feeds.ToArray();
+        CatalogList.SelectedItem = selected;
+        string? category = Categories.SelectedIndex > 0 ? Categories.SelectedItem as string : null;
+        var categories = new[] { "All categories" }.Concat(_feeds.SelectMany(f => f.Apps).Select(e => e.App.Category)
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)).ToArray();
-        Categories.SelectedIndex = 0;
+        Categories.ItemsSource = categories;
+        Categories.SelectedIndex = category == null ? 0 : Math.Max(0, Array.IndexOf(categories, category));
         FilterApps();
-        Status.Text = address.Length == 0 ? "Bundled catalog loaded." : $"Catalog loaded from {address}.";
-        if (save) Pages.SelectedIndex = 0;
     }
 
     private void FilterApps()
     {
         string query = Search.Text?.Trim() ?? "";
         string? category = Categories.SelectedIndex > 0 ? Categories.SelectedItem as string : null;
-        AppInfo[] matches = _catalog.Where(a =>
-            (category is null || string.Equals(a.Category, category, StringComparison.OrdinalIgnoreCase)) &&
-            (a.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || a.Publisher.Contains(query, StringComparison.OrdinalIgnoreCase)
-             || a.Description.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
-        AppInfo? previous = Apps.SelectedItem as AppInfo;
+        var matches = _feeds.SelectMany(f => f.Apps).Where(e =>
+            (category is null || string.Equals(e.App.Category, category, StringComparison.OrdinalIgnoreCase)) &&
+            (e.App.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || e.App.Publisher.Contains(query, StringComparison.OrdinalIgnoreCase)
+             || e.App.Description.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
+        var previous = Apps.SelectedItem as CatalogApp;
         Apps.ItemsSource = matches;
-        Apps.SelectedItem = matches.FirstOrDefault(a => a.Id == previous?.Id) ?? matches.FirstOrDefault();
+        Apps.SelectedItem = matches.FirstOrDefault(e => e.Feed == previous?.Feed && e.App.Id == previous.App.Id) ?? matches.FirstOrDefault();
         ResultCount.Text = matches.Length switch { 0 => "No matching apps", 1 => "1 app", _ => $"{matches.Length} apps" };
     }
 
@@ -116,17 +176,17 @@ public partial class MainWindow : Window
     {
         _versions = [];
         FilterVersions();
-        if (Apps.SelectedItem is not AppInfo app || _source is not { } source) return;
+        if (Apps.SelectedItem is not CatalogApp entry) return;
         try
         {
-            var versions = await source.GetVersionsAsync(app);
-            if (!ReferenceEquals(Apps.SelectedItem, app) || _source != source) return;
+            var versions = await entry.Feed.Source.GetVersionsAsync(entry.App);
+            if (Apps.SelectedItem != entry) return;
             _versions = versions;
             FilterVersions();
         }
         catch (Exception ex)
         {
-            if (ReferenceEquals(Apps.SelectedItem, app) && _source == source) Status.Text = ex.Message;
+            if (Apps.SelectedItem == entry) Status.Text = ex.Message;
         }
     }
 
@@ -148,38 +208,47 @@ public partial class MainWindow : Window
 
     private void RefreshActions()
     {
-        var app = Apps.SelectedItem as AppInfo;
+        var entry = Apps.SelectedItem as CatalogApp;
         var version = Versions.SelectedItem as AppVersion;
         var package = Packages.SelectedItem as AppPackage;
-        var installed = _installed.Where(i => i.AppId == app?.Id).ToArray();
+        var installed = _installed.Where(i => entry != null && i.AppId == entry.App.Id && (i.CatalogKey == entry.Feed.Key ||
+            (i.CatalogKey == null && HubSettings.PathComparer.Equals(i.Name, entry.App.Name)))).ToArray();
+        bool Occupied(AppVersion? target) => entry != null && target != null && _installed.Any(i =>
+            HubSettings.PathComparer.Equals(i.Name, entry.App.Name) && HubSettings.PathComparer.Equals(i.Version, target.Version));
         bool exists = installed.Any(i => i.Version == version?.Version);
-        Install.IsEnabled = package != null && !exists;
+        Install.IsEnabled = package != null && !exists && !Occupied(version);
         Repair.IsEnabled = package != null && exists;
         var latest = Versions.ItemsSource?.Cast<AppVersion>().FirstOrDefault();
-        Update.IsEnabled = latest != null && installed.Length > 0 && !installed.Any(i => i.Version == latest.Version);
+        Update.IsEnabled = latest != null && installed.Length > 0 && !installed.Any(i => i.Version == latest.Version) && !Occupied(latest);
         Launch.IsEnabled = Uninstall.IsEnabled = Library.SelectedItem is InstalledApp;
         RemoveRoot.IsEnabled = _settings.Roots.Length > 1;
-        PackageNote.Text = package?.PlatformWarning ?? (package == null ? "No package in this channel."
-            : exists ? "This version is installed at the selected location." : "Ready to install at the selected location.");
+        AddCatalog.IsEnabled = !string.IsNullOrWhiteSpace(CatalogAddress.Text);
+        ReloadCatalog.IsEnabled = CatalogList.SelectedItem is CatalogFeed;
+        RemoveCatalog.IsEnabled = CatalogList.SelectedItem is CatalogFeed { IsSample: false };
+        PackageNote.Text = package == null ? "No package for this operating system in this channel."
+            : !exists && Occupied(version) ? "This version folder is already used by another app or catalog."
+            : package.PlatformWarning ?? (exists ? "This version is installed at the selected location." : "Ready to install at the selected location.");
     }
 
     private enum Operation { Install, Repair, Update }
 
     private Task ManageAsync(Operation operation) => RunAsync(async () =>
     {
-        if (Apps.SelectedItem is not AppInfo app || _source is null) return;
+        if (Apps.SelectedItem is not CatalogApp entry) return;
+        var app = entry.App;
+        var source = entry.Feed.Source;
         if (operation == Operation.Update) Versions.SelectedIndex = 0;
         if (Versions.SelectedItem is not AppVersion version || Packages.SelectedItem is not AppPackage package) return;
         if (package.PlatformWarning is { } warning && !await ConfirmAsync("Package compatibility", warning, "Continue")) return;
-        var request = new InstallRequest(app, version, package, _settings.ActiveRoot);
+        var request = new InstallRequest(app, version, package, _settings.ActiveRoot) { CatalogKey = entry.Feed.Key };
         Status.Text = $"Working on {app.Name} {version.Version}…";
         try
         {
             switch (operation)
             {
-                case Operation.Install: await _installer.InstallAsync(request, _source); break;
-                case Operation.Update: await _installer.UpdateAsync(request, _source); break;
-                case Operation.Repair: await _installer.RepairAsync(request, _source); break;
+                case Operation.Install: await _installer.InstallAsync(request, source); break;
+                case Operation.Update: await _installer.UpdateAsync(request, source); break;
+                case Operation.Repair: await _installer.RepairAsync(request, source); break;
             }
         }
         finally { await RefreshInstalledAsync(); }
@@ -194,7 +263,8 @@ public partial class MainWindow : Window
         InstalledCount.Text = "No installations loaded.";
         _installed = await Task.Run(() => _installer.ListInstalled(_settings.ActiveRoot));
         Library.ItemsSource = _installed;
-        Library.SelectedItem = _installed.FirstOrDefault(a => a.AppId == previous?.AppId && a.Version == previous.Version) ?? _installed.FirstOrDefault();
+        Library.SelectedItem = _installed.FirstOrDefault(a => a.AppId == previous?.AppId && a.CatalogKey == previous.CatalogKey
+            && a.Name == previous.Name && a.Version == previous.Version) ?? _installed.FirstOrDefault();
         InstalledCount.Text = _installed.Count switch
         {
             0 => "No versions installed at this location", 1 => "1 installed version", _ => $"{_installed.Count} installed versions"
@@ -225,7 +295,7 @@ public partial class MainWindow : Window
 
     private Task<bool> ConfirmAsync(string title, string message, string action)
     {
-        var dialog = new Window { Title = title, Width = 430, SizeToContent = SizeToContent.Height, CanResize = false,
+        var dialog = new Window { Title = title, Icon = Icon, Width = 430, SizeToContent = SizeToContent.Height, CanResize = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var cancel = new Button { Content = "Cancel", IsCancel = true };
         var proceed = new Button { Content = action };

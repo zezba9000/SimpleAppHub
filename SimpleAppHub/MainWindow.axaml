@@ -154,6 +154,7 @@
         </TabControl>
         <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
             <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock x:Name="HubReleaseNotice" IsVisible="False" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock x:Name="CatalogStatus" IsVisible="False" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="Status" TextWrapping="Wrap" Opacity="0.85" />
             </StackPanel>

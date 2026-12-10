@@ -30,6 +30,9 @@ internal static class Program
             ("An unmanaged directory at the install destination is preserved", UnmanagedTargetAsync),
             ("Scripted install and uninstall hooks", ScriptsAsync),
             ("Default catalog first run, settings upgrades, deduplication and saved preferences", CatalogSettingsTests.RunAsync),
+#if !BUILT_IN_UPDATES
+            ("Store update notice only for a newer stable release", StoreReleaseVersionsAsync),
+#endif
             ("Desktop catalog, compatibility dialog, install, restart, repair, uninstall and settings", DesktopSmoke.RunAsync)
         ];
         var failures = 0;
@@ -49,6 +52,25 @@ internal static class Program
         Console.WriteLine($"{scenarios.Length - failures}/{scenarios.Length} scenarios passed.");
         return failures == 0 ? 0 : 1;
     }
+
+#if !BUILT_IN_UPDATES
+    private static Task StoreReleaseVersionsAsync()
+    {
+        var current = new Version(1, 9, 0);
+        foreach (var (tag, draft, prerelease, expected) in new[]
+        {
+            ("v1.10.0", false, false, "1.10.0"), ("1.10.0", false, false, "1.10.0"),
+            ("v1.9.0", false, false, null), ("v1.8.9", false, false, null),
+            ("v2.0.0", true, false, null), ("v2.0.0", false, true, null),
+            ("v2.0.0-rc.1", false, false, null), ("not a version", false, false, null)
+        })
+        {
+            var release = System.Text.Json.JsonSerializer.SerializeToElement(new { tag_name = tag, draft, prerelease });
+            Check(HubRelease.NewerStableVersion(release, current)?.ToString() == expected, $"Unexpected notice for {release}");
+        }
+        return Task.CompletedTask;
+    }
+#endif
 
     private static async Task CatalogAsync()
     {

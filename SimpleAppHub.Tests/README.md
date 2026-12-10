@@ -8,7 +8,7 @@ dotnet run --project SimpleAppHub.Tests
 
 After building the solution in Debug, `dotnet run --project SimpleAppHub.Tests --no-build` reruns the suite. This is a console runner, not a `dotnet test` project; it prints each scenario and exits nonzero on any failure.
 
-The default build uses a sibling [SimpleUpdate](https://github.com/zezba9000/SimpleUpdate) checkout. The desktop scenario checks the window version and drives an offline update offer through dismissal, confirmation and a failed install. Run `dotnet run --project SimpleAppHub.Tests -p:EnableBuiltInUpdates=false` to exercise the store build without the update control or dependency.
+The default build uses a sibling [SimpleUpdate](https://github.com/zezba9000/SimpleUpdate) checkout. The desktop scenario checks the window version and drives an offline update offer through dismissal, confirmation and a failed install. Run `dotnet run --project SimpleAppHub.Tests -p:EnableBuiltInUpdates=false` to test the store build: a newer stable release shows a notice without an install control or SimpleUpdate dependency. The checks use fixture release metadata, not GitHub.
 
 The runner references the desktop app and uses Avalonia's headless backend for the window checks. Once packages are restored, all scenarios run offline. They use isolated temporary locations and settings; the HTTP source checks serve fixture bytes through an in-process handler.
 

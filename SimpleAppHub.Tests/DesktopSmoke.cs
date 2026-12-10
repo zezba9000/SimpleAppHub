@@ -36,8 +36,22 @@ internal static class DesktopSmoke
             bool cacheable = false;
             bool conditionalReload = false;
             var response = new TaskCompletionSource<HttpStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
+#if !BUILT_IN_UPDATES
+            int releaseRequests = 0;
+            var releaseTag = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+#endif
             async Task<HttpResponseMessage> Respond(HttpRequestMessage request, CancellationToken token)
             {
+#if !BUILT_IN_UPDATES
+                if (request.Method == HttpMethod.Get && request.RequestUri?.AbsoluteUri ==
+                    "https://api.github.com/repos/zezba9000/SimpleAppHub/releases/latest" && request.Headers.UserAgent.Count > 0)
+                {
+                    if (++releaseRequests > 1) return new(HttpStatusCode.ServiceUnavailable);
+                    var tag = await releaseTag.Task.WaitAsync(token);
+                    return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new
+                        { tag_name = tag, draft = false, prerelease = false })) };
+                }
+#endif
                 if (request.RequestUri != HubSettings.DefaultCatalog)
                     throw new InvalidOperationException($"Unexpected request: {request.RequestUri}");
                 Interlocked.Increment(ref requests);
@@ -129,6 +143,14 @@ internal static class DesktopSmoke
 #else
                 Check(!hubUpdates.IsEffectivelyVisible && !typeof(MainWindow).Assembly.GetReferencedAssemblies().Any(a => a.Name == "SimpleUpdate"),
                     "Store build exposed hub updates or retained the updater assembly reference");
+                var notice = Control<TextBlock>("HubReleaseNotice");
+                Check(releaseRequests == 1 && !notice.IsVisible && Control<TabControl>("Pages").IsEffectivelyEnabled,
+                    "Pending release check should not interrupt browsing or show a notice");
+                string newer = $"v{HubRelease.Current.Major}.{HubRelease.Current.Minor}.{HubRelease.Current.Build + 1}";
+                releaseTag.SetResult(newer);
+                while (!notice.IsVisible) await Task.Delay(10, timeout.Token);
+                Check(notice.IsEffectivelyVisible && notice.Text!.Contains(newer) && notice.Text.Contains("store") &&
+                    !hubUpdates.IsVisible && window.OwnedWindows.Count == 0, "New release should only show a store update notice");
 #endif
                 var catalogs = Control<ListBox>("CatalogList");
                 Check(catalogs.ItemCount == 3 && !Control<Button>("RemoveCatalog").IsEnabled, "Sample or migrated catalogs missing");
@@ -194,6 +216,9 @@ internal static class DesktopSmoke
                 window = NewWindow();
                 window.Show();
                 await Ready();
+#if !BUILT_IN_UPDATES
+                Check(releaseRequests == 2 && !Control<TextBlock>("HubReleaseNotice").IsVisible, "Offline store check showed a stale alert");
+#endif
                 Check(requests == 3 && Control<ListBox>("CatalogList").ItemCount == 2, "Removed default was fetched or listed after restart");
                 Check(Control<Button>("Repair").IsEnabled, "Version not rediscovered after restart");
                 Click("Repair");

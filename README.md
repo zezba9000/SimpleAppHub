@@ -22,13 +22,18 @@ The window title shows the running version. Portable builds check [SimpleAppHub 
 
 For in-place updates, extract an entire `SimpleAppHub-<rid>.zip` into a writable directory and launch the executable there. Development builds and plain `dotnet publish` output do not have the ownership manifest required for an in-place update.
 
-For a store-managed build (e.g. Flathub), publish to a separate directory with:
+### Publish flag: `EnableBuiltInUpdates`
+
+Pass `-p:EnableBuiltInUpdates=false` to `dotnet publish` for a store-managed build (e.g. Flathub):
 
 ```sh
 dotnet publish SimpleAppHub -c Release -r linux-x64 --self-contained true -p:EnableBuiltInUpdates=false -o artifacts/store/linux-x64
 ```
 
-This omits SimpleUpdate, its GitHub check, restart helper, configuration and button. It does not need the sibling checkout. The version display and catalog app management still work.
+- `false` — **Notify only.** At startup the hub checks GitHub for a newer stable SimpleAppHub release. If one exists, a notice shows the version and directs the user to their store or package manager. The hub never downloads or installs its own update or restarts itself. No SimpleUpdate checkout is required.
+- `true` (default when omitted) — **Built-in updater.** The hub checks at startup and offers **Install and restart** for portable releases. This requires the sibling SimpleUpdate checkout.
+
+The flag affects SimpleAppHub itself, not the apps installed from its catalogs.
 
 ## Publishing a GitHub release
 

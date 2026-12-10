@@ -48,7 +48,7 @@ public partial class MainWindow : Window
         _client = new HttpClient(handler);
         _cookies = handler is HttpClientHandler { UseCookies: true } http ? http.CookieContainer : null;
         InitializeComponent();
-        Title += $" v{typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}";
+        Title += $" v{HubRelease.Current}";
         Channels.ItemsSource = Enum.GetValues<ReleaseChannel>();
         Channels.SelectedItem = ReleaseChannel.Release;
         Search.TextChanged += (_, _) => FilterApps();
@@ -89,6 +89,23 @@ public partial class MainWindow : Window
                 await RunAsync(() => ChangeLocationsAsync(_settings with { ActiveRoot = root }));
         };
         Opened += async (_, _) => await InitializeAsync();
+#if !BUILT_IN_UPDATES
+        Opened += async (_, _) =>
+        {
+            try
+            {
+                if (await HubRelease.CheckForNewerReleaseAsync(_client) is { } latest && IsVisible)
+                {
+                    HubReleaseNotice.Text = $"SimpleAppHub v{latest} is available. Update through your store or package manager.";
+                    HubReleaseNotice.IsVisible = true;
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+            {
+                Trace.TraceInformation("Hub version check: {0}", ex.Message);
+            }
+        };
+#endif
         Closed += (_, _) => _client.Dispose();
         RefreshActions();
     }

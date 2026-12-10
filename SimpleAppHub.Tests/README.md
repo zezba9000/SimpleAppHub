@@ -13,6 +13,7 @@ The default build uses a sibling [SimpleUpdate](https://github.com/zezba9000/Sim
 The runner references the desktop app and uses Avalonia's headless backend for the window checks. Once packages are restored, all scenarios run offline. They use isolated temporary locations and settings; the HTTP source checks serve fixture bytes through an in-process handler.
 
 - Catalog fields, release order and channels, relative download URLs, exact download bytes, OS-family filtering, and nonblocking architecture/version mismatches.
+- Lazy GitHub/GitLab pointer discovery, paginated releases, actual published asset names and URLs, cancellation/failure recovery, and a tracked update after an upstream release changes without a catalog edit.
 - Explicit OS/architecture mappings for nonstandard filenames alongside legacy `packages`, portable launch targets, and Linux tar/gzip packages.
 - Blender's stable archive and beta build feeds, channel filtering, exclusion of installers, and portable archive installation.
 - Krita's KDE listings, portable Windows ZIP and Linux AppImage selection, and the single-file AppImage lifecycle.

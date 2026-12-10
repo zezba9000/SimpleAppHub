@@ -7,7 +7,8 @@ namespace SimpleAppHub.Plugin.CodeRepos;
 
 public partial class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSourcePlugin
 {
-    private sealed record Snapshot(IReadOnlyList<AppInfo> Apps, Dictionary<string, IReadOnlyList<AppVersion>> Versions);
+    private delegate Task<IReadOnlyList<AppVersion>> VersionSource(CancellationToken token);
+    private sealed record Snapshot(IReadOnlyList<AppInfo> Apps, Dictionary<string, VersionSource> Versions);
 
     private readonly HttpClient _client = client ?? throw new ArgumentNullException(nameof(client));
     private readonly Uri _catalogUri = ValidateCatalogUri(catalogUri);
@@ -41,9 +42,9 @@ public partial class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSo
     {
         ArgumentNullException.ThrowIfNull(app);
         var snapshot = await LoadAsync(useSnapshot: true, revalidate: false, cancellationToken).ConfigureAwait(false);
-        return snapshot.Versions.TryGetValue(app.Id, out var versions)
-            ? versions
-            : throw new KeyNotFoundException($"App '{app.Id}' is not in this catalog.");
+        if (!snapshot.Versions.TryGetValue(app.Id, out var source))
+            throw new KeyNotFoundException($"App '{app.Id}' is not in this catalog.");
+        return await source(cancellationToken).ConfigureAwait(false);
     }
 
     public Task<Stream> OpenPackageAsync(AppPackage package, CancellationToken cancellationToken = default)
@@ -113,23 +114,38 @@ public partial class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSo
     private Snapshot ParseCatalog(JsonElement root, CancellationToken token)
     {
         var apps = new List<AppInfo>();
-        var versions = new Dictionary<string, IReadOnlyList<AppVersion>>(StringComparer.OrdinalIgnoreCase);
+        var versions = new Dictionary<string, VersionSource>(StringComparer.OrdinalIgnoreCase);
         var index = 0;
         foreach (var item in ArrayProperty(root, "apps", "$"))
         {
             token.ThrowIfCancellationRequested();
             var path = $"$.apps[{index++}]";
-            var id = StringProperty(item, "id", path);
-            if (versions.ContainsKey(id))
-                throw Invalid(path + ".id", $"duplicate app ID '{id}'");
             var repository = StringProperty(item, "repository", path);
             if (!Uri.TryCreate(repository, UriKind.Absolute, out var repositoryUri) || !IsHttp(repositoryUri))
                 throw Invalid(path + ".repository", "expected an absolute HTTP(S) repository URL");
 
-            var app = new AppInfo(id, StringProperty(item, "name", path), StringProperty(item, "publisher", path),
-                StringProperty(item, "category", path), StringProperty(item, "description", path, allowEmpty: true), repositoryUri);
+            VersionSource source;
+            string? project = null;
+            if (item.TryGetProperty("versions", out _))
+            {
+                if (item.TryGetProperty("packageTargets", out _))
+                    throw Invalid(path, "use app-level packageTargets for repository discovery or per-version targets with explicit versions");
+                var listed = ParseVersions(item, path, token);
+                source = _ => Task.FromResult(listed);
+            }
+            else
+            {
+                var endpoint = RepositoryReleases.Endpoint(repositoryUri, out project);
+                source = new RepositoryPointer(this, endpoint, ParseAssetRules(item, path)).LoadAsync;
+            }
+            string Field(string key, string? fallback, bool allowEmpty = false) =>
+                fallback != null && !item.TryGetProperty(key, out _) ? fallback : StringProperty(item, key, path, allowEmpty);
+            var id = Field("id", project == null ? null : $"{repositoryUri.Host}/{project}");
+            var app = new AppInfo(id, Field("name", project?.Split('/')[^1]), Field("publisher", project?.Split('/')[0]),
+                Field("category", project == null ? null : "Other"), Field("description", project == null ? null : "", allowEmpty: true), repositoryUri);
+            if (!versions.TryAdd(id, source))
+                throw Invalid(path + ".id", $"duplicate app ID '{id}'");
             apps.Add(app);
-            versions.Add(id, ParseVersions(item, path, token));
         }
         return new Snapshot(apps.AsReadOnly(), versions);
     }

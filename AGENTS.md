@@ -31,13 +31,13 @@ The first milestone is a working catalog-to-install flow. To try it without a se
 3. In **Installed**, launch the guide. Close and reopen the hub: the version should still be listed.
 4. Repair the version from **Catalog**, or uninstall it from **Installed**. Other version folders should remain untouched.
 
-`SimpleAppHub/Sample/catalog.json` is the reference catalog. It contains an `apps` array; each app has an `id`, display metadata, a `repository`, and `versions` in newest-first order. Each version lists its `version`, `channel`, and `packages` (zip URLs or paths relative to the catalog). The build generates the sample zips from `SimpleAppHub/Sample/WelcomeGuide/`.
+The public catalog is an `apps` list of repository pointers with optional display metadata and asset rules. `SimpleAppHub/Sample/catalog.json` illustrates the explicit offline alternative: `versions` in newest-first order with package paths relative to the catalog. The build generates its ZIPs from `SimpleAppHub/Sample/WelcomeGuide/`.
 
 The hub starts with two JSON catalogs: the protected **Bundled sample** and [**SimpleAppHub Catalogs**](https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json), labeled **(default)**. The remote is added once when upgrading older settings, without replacing custom feeds or install locations. If it is slow or offline, the sample, installed apps, and Settings remain usable. Blender, Krita, and installed source plugins contribute additional Catalog results without adding URLs to these settings.
 
 In **Settings → Catalog sources**, add a JSON catalog by HTTP(S) URL or absolute file path. Select a source to reload it, change its address with **Save address**, or remove it. Only the sample is protected. Editing or removing the default persists across restarts and leaves installed apps on disk. The Catalog tab searches all loaded sources together; each result names its source.
 
-For this milestone, catalog authors list assets explicitly. The source plugin handles fetching and compatibility; it does not query host release APIs. The desktop installer owns version directories. The library is discovered from disk, independently of whether a catalog is online.
+Code Repos fetches published release assets from GitHub or GitLab when versions are requested, not when listing catalog apps. Explicit `versions` opt an app out of discovery. The desktop installer owns version directories. The library is discovered from disk, independently of whether a catalog or release host is online.
 
 Package scripts run as the current user, in the installed version directory. Use catalogs whose publishers you trust. A failed repair restores the previous version directory; the hub cannot undo changes a script made elsewhere.
 
@@ -64,7 +64,7 @@ Package scripts run as the current user, in the installed version directory. Use
 - An install request carries its own root. Persisting a root preference per app is a later milestone.
 
 ### Package Format (CodeRepos)
-- Standard releases are `.zip` files. For custom names a version can add `packageTargets` keyed by platform and architecture, e.g. `win` → `x64` → `{ "url": "upstream.zip", "launch": "bin/app.exe" }`. Mapped Linux `.tar.gz` archives are always hook-free and use the same manifest-first launcher selection; see [the catalog schema example](README.md#mapping-custom-release-filenames).
+- Standard releases are `.zip` files. For custom names an app can add `packageTargets` keyed by platform and architecture, e.g. `win` → `x64` → `{ "asset": "upstream-{version}.zip", "launch": "bin/app.exe" }`. Match actual published assets, never synthesize download URLs. Offline catalogs still support per-version `url` mappings. Mapped Linux `.tar.gz` archives are always hook-free; see [the catalog schema example](README.md#mapping-custom-release-filenames).
 - Platform naming:
   - Specific: `win11-x64.zip`, `win11-x86.zip`, `linux-x64.zip`, etc.
   - Generic (any OS version): `winX-x64.zip`, `linuxX-x64.zip`, etc.
@@ -120,7 +120,7 @@ Located in `SimpleAppHub.Plugin`:
 
 ## Next implementation milestones
 
-- [ ] Discover release versions and assets directly from GitHub/GitLab; keep the explicit catalog usable for offline fixtures.
+- [x] Discover release versions and assets directly from GitHub/GitLab; keep the explicit catalog usable for offline fixtures.
 - [ ] Add a plugin marketplace for discovering published plugins; local ZIP installation is available.
 - [ ] Add per-app install-location overrides to settings and the UI.
 - [ ] Revisit a persistent installed-app database if scanning configured locations stops being sufficient.

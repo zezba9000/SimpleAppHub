@@ -39,22 +39,28 @@ Pinned versions and tracked channels get separate entries, as do copies in diffe
 
 ## Mapping custom release filenames
 
-Code Repos still recognizes standard ZIP names such as `win11-x64.zip` in a version’s `packages` list. When an upstream project uses different filenames, add `packageTargets` to that version. The first key is the platform (`win`, `mac`, `lin`); the second is the architecture (`x86`, `x64`, `arm`, `arm64`). For example:
+Code Repos catalogs are repository pointers. A minimal live catalog is `{"apps":[{"repository":"https://github.com/owner/project"}]}`. Public `gitlab.com` projects, including subgroups, work too. You can set a stable `id` and add `name`, `publisher`, `category` and `description` for display. Keep the same ID when migrating an existing catalog so tracked installs can still update.
+
+Published release assets named `win11-x64.zip`, `linuxX-arm64.zip`, etc. work without any mapping. For other names, set `packageTargets` **once on the app**, not once per release. Each `asset` matches an uploaded filename exactly; `{tag}` is the original tag and `{version}` drops a leading `v` before a digit. For example:
 
 ```json
 {
-  "version": "1.2.0",
-  "channel": "Release",
-  "packages": [],
+  "repository": "https://gitlab.com/example/tools/editor",
   "packageTargets": {
-    "win": { "x64": { "url": "releases/Example-desktop.zip", "launch": "Example/Example.exe" } },
-    "mac": { "arm64": { "url": "releases/Example-AppleSilicon.zip", "launch": "Example.app/Contents/MacOS/Example" } },
-    "lin": { "arm": "releases/Example-armhf.zip" }
+    "win": { "x64": { "asset": "Editor-{version}-portable.zip", "launch": "Editor/Editor.exe" } },
+    "mac": { "arm64": { "asset": "Editor-macos-arm64.zip", "launch": "Editor.app/Contents/MacOS/Editor" } },
+    "lin": { "arm": { "asset": "Editor-{tag}-armhf.tar.gz", "launch": "Editor/editor" } }
   }
 }
 ```
 
-URLs may be absolute HTTP(S) addresses or relative to the catalog. For an unmodified portable archive, set `launch` to the exact file path relative to the archive root, including any wrapper directory. A valid payload manifest takes precedence over that path, but these mapped portable archives never run install, repair, or uninstall hooks. Legacy metadata-based ZIPs retain their normal validation and hooks: a broken required manifest or failed install/repair hook still fails the operation. Linux targets also accept `.tar.gz`; those archives are always portable, even when only their manifest supplies the launcher. Only the host OS is offered; a different architecture gets a warning, not a block. Keep `packages` (even if empty) in shared catalogs for older hubs that ignore `packageTargets`.
+Selecting the app queries the host’s releases API. Versions appear newest by publication date, and only if a published asset matches the current OS. Other architectures on the same OS remain available with a warning. Drafts, upcoming releases, generated source archives and tags that cannot be used as version folder names are skipped. Tag labels such as `alpha`, `beta`, `rc` and `nightly` select the corresponding channel; otherwise a GitHub prerelease goes to **Beta**. GitLab projects must publish release asset links, not just Git tags or CI artifacts.
+
+Channel switches can reuse a recent result for up to five minutes. **Reload selected**, individual **Update** and **Update All Apps** check again even when the pointer catalog hasn’t changed. Host errors (including rate limits) are reported rather than treating an incomplete history as current.
+
+`launch` is relative to the archive root, including any wrapper. A valid payload manifest takes precedence. ZIPs with a portable launch path and mapped Linux `.tar.gz` packages never run hooks. Standard metadata-based ZIPs retain their validation and hook behavior.
+
+**Offline or fixed catalogs** can still include `versions`. Its presence, even `[]`, opts that app out of host discovery. Each version can use `packages` with absolute HTTP(S) URLs or paths relative to the catalog, and per-version `packageTargets` with `url` instead of `asset`. See the [bundled offline catalog](SimpleAppHub/Sample/catalog.json).
 
 ## Built-in app sources
 

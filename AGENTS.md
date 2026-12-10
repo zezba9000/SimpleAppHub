@@ -11,6 +11,8 @@ SimpleAppHub.slnx
 ├── SimpleAppHub.Plugin/              # Shared contracts and models (no UI dependency)
 ├── SimpleAppHub/                     # Avalonia desktop app, installer, settings, bundled sample
 ├── SimpleAppHub.Plugin.CodeRepos/    # First-party JSON catalog source
+├── SimpleAppHub.Plugin.Blender/      # Official portable Blender builds
+├── examples/GreetingPlugin/          # Buildable third-party source with settings
 └── SimpleAppHub.Tests/               # Offline package lifecycle checks
 ```
 
@@ -30,7 +32,7 @@ The first milestone is a working catalog-to-install flow. To try it without a se
 
 `SimpleAppHub/Sample/catalog.json` is the reference catalog. It contains an `apps` array; each app has an `id`, display metadata, a `repository`, and `versions` in newest-first order. Each version lists its `version`, `channel`, and `packages` (zip URLs or paths relative to the catalog). The build generates the sample zips from `SimpleAppHub/Sample/WelcomeGuide/`.
 
-The hub starts with two sources: the protected **Bundled sample** and [**SimpleAppHub Catalogs**](https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json), labeled **(default)**. The remote is added once when upgrading older settings, without replacing custom feeds or install locations. If it is slow or offline, the sample, installed apps, and Settings remain usable.
+The hub starts with two JSON catalogs: the protected **Bundled sample** and [**SimpleAppHub Catalogs**](https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json), labeled **(default)**. The remote is added once when upgrading older settings, without replacing custom feeds or install locations. If it is slow or offline, the sample, installed apps, and Settings remain usable. Blender and installed source plugins contribute additional Catalog results without adding URLs to these settings.
 
 In **Settings → Catalog sources**, add a JSON catalog by HTTP(S) URL or absolute file path. Select a source to reload it, change its address with **Save address**, or remove it. Only the sample is protected. Editing or removing the default persists across restarts and leaves installed apps on disk. The Catalog tab searches all loaded sources together; each result names its source.
 
@@ -42,8 +44,8 @@ Package scripts run as the current user, in the installed version directory. Use
 
 ### Plugin System
 - Plugins implement `IPlugin` (and typically `IAppSourcePlugin`).
-- The planned plugin installer will let users list and install third-party plugins from the hub.
-- Dynamic loading is preferred for third-party plugins.
+- **Plugins** installs and removes local managed plugin ZIPs; optional `IPluginSettings` pages have per-plugin persistence. Keep [PluginDocs.md](PluginDocs.md) and its buildable example up to date with contract changes.
+- Keep ordinary catalog ZIP metadata and script behavior intact. Source plugins may instead specify a relative launch path for unmodified portable archives: these must not run hooks.
 
 ### App Management
 - Multiple versions of an app can be installed side-by-side.
@@ -118,7 +120,7 @@ Located in `SimpleAppHub.Plugin`:
 ## Next implementation milestones
 
 - [ ] Discover release versions and assets directly from GitHub/GitLab; keep the explicit catalog usable for offline fixtures.
-- [ ] Load and install third-party plugins; add marketplace UI after the plugin lifecycle is working.
+- [ ] Add a plugin marketplace for discovering published plugins; local ZIP installation is available.
 - [ ] Create and remove OS launcher aliases for portable packages. For now, **Installed → Launch** opens the metadata target directly.
 - [ ] Add per-app install-location overrides to settings and the UI.
 - [ ] Revisit a persistent installed-app database if scanning configured locations stops being sufficient.

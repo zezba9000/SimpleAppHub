@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Runtime.Versioning;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
@@ -68,7 +69,31 @@ internal static class InstallerFiles
         return RelativePath(launch.Value.Trim());
     }
 
-    internal static async Task ExtractAsync(Stream input, string work, string stage, CancellationToken token)
+    [UnsupportedOSPlatform("windows")]
+    internal static void MakeDirectoriesRemovable(string root)
+    {
+        var directories = new Stack<string>();
+        directories.Push(root);
+        while (directories.TryPop(out var dir))
+        {
+            if (Attributes(dir) is not { } a || a.HasFlag(FileAttributes.ReparsePoint)) continue;
+            File.SetUnixFileMode(dir, File.GetUnixFileMode(dir) | UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            foreach (var child in Directory.EnumerateDirectories(dir)) directories.Push(child);
+        }
+    }
+
+    // Apply directory permissions last, children first: an upstream directory can be read-only.
+    internal static void ApplyDirectoryModes(Dictionary<string, UnixFileMode> modes)
+    {
+        if (!OperatingSystem.IsWindows())
+            foreach (var (dir, mode) in modes.OrderByDescending(item => item.Key.Length))
+                File.SetUnixFileMode(dir, mode);
+    }
+
+    // Keep rwx bits, never apply archive-supplied setuid/setgid/sticky bits.
+    internal const UnixFileMode Permissions = (UnixFileMode)0x1ff;
+
+    internal static async Task ExtractZipAsync(Stream input, string work, string stage, bool portable, CancellationToken token)
     {
         // ZipArchive otherwise buffers a non-seekable HTTP response entirely in memory.
         await using var spool = !input.CanSeek
@@ -81,6 +106,7 @@ internal static class InstallerFiles
         }
 
         using var archive = new ZipArchive(spool ?? input, ZipArchiveMode.Read, leaveOpen: true);
+        var directoryModes = new Dictionary<string, UnixFileMode>();
         foreach (var entry in archive.Entries)
         {
             token.ThrowIfCancellationRequested();
@@ -93,10 +119,13 @@ internal static class InstallerFiles
             bool trailingSlash = name.EndsWith('/');
             string path = Path.Combine(stage, RelativePath(trailingSlash ? name[..^1] : name));
             RejectLinks(path);
+            var mode = (UnixFileMode)(entry.ExternalAttributes >> 16) & Permissions;
+            bool preserveMode = portable && (kind != 0 || mode != 0);
             if (trailingSlash || kind == 0x4000 || (entry.ExternalAttributes & (int)FileAttributes.Directory) != 0)
             {
                 if (entry.Length != 0) throw new InvalidDataException($"Directory entry contains data: '{name}'.");
                 Directory.CreateDirectory(path);
+                if (preserveMode) directoryModes[path] = mode;
                 continue;
             }
 
@@ -107,8 +136,9 @@ internal static class InstallerFiles
             if (!OperatingSystem.IsWindows())
             {
                 const UnixFileMode execute = UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
-                File.SetUnixFileMode(path, File.GetUnixFileMode(path) | ((UnixFileMode)(entry.ExternalAttributes >> 16) & execute));
+                File.SetUnixFileMode(path, preserveMode ? mode : File.GetUnixFileMode(path) | (mode & execute));
             }
         }
+        ApplyDirectoryModes(directoryModes);
     }
 }

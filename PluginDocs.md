@@ -1,0 +1,53 @@
+# Writing a SimpleAppHub plugin
+
+A plugin is a .NET 10 class library. A **plugin ZIP** installs code into the hub; an **app package** is what a source plugin offers to users in Catalog. They are different formats. Plugins run in the hub process as the current user, not in a sandbox.
+
+## Build and try the example
+
+[`examples/GreetingPlugin`](examples/GreetingPlugin/) is a complete offline source with one editable setting and one installable app. From the repository root in PowerShell:
+
+```powershell
+dotnet build examples/GreetingPlugin -c Release
+$out = 'examples/GreetingPlugin/bin/Release/net10.0'
+Compress-Archive -Path "$out/plugin.json","$out/GreetingPlugin.dll" -DestinationPath GreetingPlugin.zip -Force
+```
+
+In **Plugins → Browse**, select `GreetingPlugin.zip` and choose **Install plugin**. Select **Greeting guide**, change **Greeting**, and save. Its description in **Catalog** changes immediately. Install **Greeting Guide** and launch it from **Installed** to read the greeting. Restarting the hub retains the plugin and its settings. Removing it removes the source, not the guide already on disk.
+
+## Entry point and package layout
+
+1. Target `net10.0`. Reference [`SimpleAppHub.Plugin`](SimpleAppHub.Plugin/Contracts.cs), not the desktop project. Set `Private="false"` on that project reference: the host supplies the shared contract assembly.
+2. Provide a public, concrete class with a public parameterless constructor implementing `IPlugin`. Give it a stable `Id` and a human-readable `Name`. Implement `IAppSourcePlugin` to contribute apps and `IPluginSettings` to contribute a settings page. Neither requires Avalonia.
+3. Put `plugin.json` at the **root** of the ZIP (not inside an enclosing folder). For the example:
+
+```json
+{
+  "id": "example.greeting",
+  "name": "Greeting guide",
+  "assembly": "GreetingPlugin.dll",
+  "type": "GreetingPlugin.GreetingSource"
+}
+```
+
+`assembly` is a relative path inside the ZIP. `type` is the namespace-qualified type in that DLL. The ID must match the plugin instance's `Id`; use a unique ASCII letters/digits/dot/hyphen/underscore ID such as `yourcompany.source`. `blender` and `coderepos` are reserved. Keep the ID unchanged between releases: settings and installed app ownership use it.
+
+Bundle private managed dependency DLLs next to your entry DLL. Each plugin has its own assembly load context. Don't include the .NET runtime, the hub executable, or a private `SimpleAppHub.Plugin.dll`. Managed assemblies load from the package, not an extracted installation directory. Embed resources in your assembly; don't assume that `Assembly.Location` points at a plugin DLL on disk. A plugin that owns resources can implement `IDisposable`. To replace a plugin with the same ID, remove the old one and install the new ZIP.
+
+## Source lifecycle
+
+- `GetCatalogAsync` returns `AppInfo` records. Keep it fast; defer expensive release discovery until selection. An app ID must remain stable within the source.
+- `GetVersionsAsync(app, token)` returns `AppVersion` entries **newest first**. Each has a channel and a set of `AppPackage`s. Offer only the current OS family. Keep available architectures visible and set `PlatformWarning` for mismatches so the user can decide.
+- `OpenPackageAsync(package, token)` returns the selected package's readable stream. The hub owns and disposes that stream. Stream large downloads; do not install files yourself.
+- Override `RefreshCatalogAsync` if **Plugins → Reload source** needs to bypass a cache (the default calls `GetCatalogAsync`). If a successful catalog read served stale data, explain it in `LastCacheWarning`. Respect cancellation and propagate failures so the hub can report them.
+
+Ordinary app packages are ZIPs with root `metadata.xml`, for example `<metadata><launch>bin/myapp</launch></metadata>`. The host validates paths and handles optional install, repair and uninstall hooks. For an unmodified upstream portable archive, set `AppPackage.PortableLaunchPath` to the actual executable relative to the archive root, including any enclosing directory. Use `ArchiveFormat = PortableArchiveFormat.Zip` (default) or `TarXz`. The host uses that path instead of metadata and **does not execute package hooks**. Tar/XZ extraction requires XZ Utils on the installation system. The [Blender source](SimpleAppHub.Plugin.Blender/BlenderSource.cs) demonstrates both layouts.
+
+The host writes `.simpleapphub-install.json` in each installed version's directory with the selected `AppVersion.Version`, app and source identity, and relative launch path. **Installed** reads this record directly, even offline or after the plugin is removed. Do not query the installed executable for its version or supply this host-owned file in an archive.
+
+## Optional settings page
+
+Implement `IPluginSettings` to get a dedicated section when the plugin is selected in **Plugins**. Return one `PluginSetting(Key, Label, DefaultValue, Description)` per text field. Keys must be unique and stable. The host calls `ApplySettings(IReadOnlyDictionary<string,string> values)` before the first catalog read, on restart, and when the user saves. Validate before mutating your configuration; throw a meaningful exception to reject invalid input. After saving, the hub refreshes the source.
+
+Settings are stored per plugin ID in the user's hub settings file as ordinary text, not in a secret store. Removing the plugin preserves those settings for reinstallation. Return an empty list for a page with no options (as Blender does), or omit `IPluginSettings` to show no settings page at all.
+
+For custom controls or source-specific actions, implement `IPluginSettingsPage<Control>` (or a subtype such as `UserControl`) instead. Reference the host's Avalonia version, currently `12.2.1`, and leave Avalonia DLLs out of your ZIP. `CreateSettingsPage(IDictionary<string,string> draft)` runs on the UI thread when the page opens. Return a new control and write edits to the supplied draft, using the same stable keys declared by `Settings`. The host's **Save settings** button calls `ApplySettings` and persists the edited values; switching plugins discards unsaved edits. UI-free plugins only need the base contracts.

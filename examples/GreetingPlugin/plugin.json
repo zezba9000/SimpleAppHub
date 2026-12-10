@@ -1,0 +1,6 @@
+{
+  "id": "example.greeting",
+  "name": "Greeting guide",
+  "assembly": "GreetingPlugin.dll",
+  "type": "GreetingPlugin.GreetingSource"
+}

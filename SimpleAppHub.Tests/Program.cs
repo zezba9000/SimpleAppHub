@@ -10,6 +10,11 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (args is ["--verify-blender"])
+        {
+            try { await PublishedBlenderSmoke.RunAsync(); return 0; }
+            catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
         if (args is ["--verify-published"])
         {
             try { await PublishedCatalogSmoke.RunAsync(); return 0; }
@@ -25,6 +30,10 @@ internal static class Program
             ("Catalog, release order, package download and platform warnings", CatalogAsync),
             ("Persistent HTTP catalog cache, freshness, revalidation and fallback", CatalogCacheTests.RunAsync),
             ("Host OS families, aliases and releases without host builds", CatalogHostFamilyAsync),
+            ("Blender portable releases and platform selection", BlenderSourceTests.RunAsync),
+            ("Upstream portable archive lifecycle", PortableArchiveTests.RunAsync),
+            ("Third-party plugin package lifecycle", PluginStoreTests.RunAsync),
+            ("Plugins tab, settings, catalog routing and removal across restarts", PluginPageTests.RunAsync),
             ("Portable install, side-by-side update, repair, rediscovery and uninstall", LifecycleAsync),
             ("Invalid install, update and repair roll back; a corrected package succeeds", RollbackAsync),
             ("An unmanaged directory at the install destination is preserved", UnmanagedTargetAsync),

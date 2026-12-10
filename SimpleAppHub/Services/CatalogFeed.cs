@@ -12,14 +12,21 @@ internal sealed class CatalogApp(AppInfo app, CatalogFeed feed)
 
 internal sealed class CatalogFeed(Uri address, Func<IAppSourcePlugin> createSource)
 {
+    public CatalogFeed(IAppSourcePlugin plugin) : this(new Uri("plugin:" + Uri.EscapeDataString(plugin.Id)), () => plugin)
+    {
+        Key = "plugin:" + plugin.Id.ToLowerInvariant();
+        PluginName = plugin.Name;
+    }
+
+    private string? PluginName { get; }
     // Validate the source on load so an unsupported saved address can still be edited or removed.
     private readonly Lazy<IAppSourcePlugin> _source = new(createSource);
     public Uri Address { get; } = address;
     public IAppSourcePlugin Source => _source.Value;
     public bool IsSample => HubSettings.SameCatalog(Address, HubSettings.SampleCatalog);
     public string AddressText => Address.IsFile ? Address.LocalPath : Address.AbsoluteUri;
-    public string Label => IsSample ? "Bundled sample" :
-        HubSettings.SameCatalog(Address, HubSettings.DefaultCatalog) ? "SimpleAppHub Catalogs (default)" : AddressText;
+    public string Label => PluginName ?? (IsSample ? "Bundled sample" :
+        HubSettings.SameCatalog(Address, HubSettings.DefaultCatalog) ? "SimpleAppHub Catalogs (default)" : AddressText);
     public IReadOnlyList<CatalogApp> Apps { get; private set; } = [];
     public bool IsLoading { get; set; }
     public string? LoadError { get; set; }

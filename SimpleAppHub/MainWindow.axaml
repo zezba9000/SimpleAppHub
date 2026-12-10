@@ -151,6 +151,45 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+            <TabItem Header="Plugins">
+                <Grid Margin="0,12,0,0" ColumnDefinitions="*,1.2*" RowDefinitions="Auto,*" ColumnSpacing="12" RowSpacing="12">
+                    <Border Grid.ColumnSpan="2" Classes="section">
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="heading" Text="Install a plugin" />
+                            <TextBlock Classes="secondary" Text="Choose a plugin ZIP from a publisher you trust. Plugins run with the same permissions as the hub." />
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                <TextBox x:Name="PluginPath" PlaceholderText="Local plugin ZIP path" />
+                                <Button Grid.Column="1" x:Name="BrowsePlugin" Content="Browse…" />
+                                <Button Grid.Column="2" x:Name="InstallPlugin" Content="Install plugin" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Row="1" Classes="section">
+                        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+                            <TextBlock Classes="heading" Text="Plugins" />
+                            <ListBox Grid.Row="1" x:Name="PluginList" Classes="sectionList" />
+                            <WrapPanel Grid.Row="2">
+                                <Button x:Name="RestoreBlender" Content="Install Blender plugin" Margin="0,0,8,4" />
+                                <Button x:Name="RemovePlugin" Content="Remove plugin" Margin="0,0,8,4" />
+                                <Button x:Name="ReloadPlugin" Content="Reload source" />
+                            </WrapPanel>
+                        </Grid>
+                    </Border>
+                    <Border Grid.Row="1" Grid.Column="1" Classes="section">
+                        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Spacing="10">
+                                <TextBlock x:Name="PluginHeading" Classes="heading" TextWrapping="Wrap" />
+                                <TextBlock x:Name="PluginDetails" Classes="secondary" />
+                                <StackPanel x:Name="PluginSettingsPage" Spacing="8" IsVisible="False">
+                                    <TextBlock Text="Plugin settings" FontWeight="SemiBold" />
+                                    <StackPanel x:Name="PluginFields" Spacing="8" />
+                                    <Button x:Name="SavePluginSettings" Content="Save settings" />
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </TabItem>
         </TabControl>
         <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
             <StackPanel Spacing="2" VerticalAlignment="Center">

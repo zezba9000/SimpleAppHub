@@ -13,6 +13,8 @@ The default build uses a sibling [SimpleUpdate](https://github.com/zezba9000/Sim
 The runner references the desktop app and uses Avalonia's headless backend for the window checks. Once packages are restored, all scenarios run offline. They use isolated temporary locations and settings; the HTTP source checks serve fixture bytes through an in-process handler.
 
 - Catalog fields, release order and channels, relative download URLs, exact download bytes, OS-family filtering, and nonblocking architecture/version mismatches.
+- Blender's official index layout, stable version ordering, exclusion of installers, portable archive installation, and plugin removal/reinstallation.
+- Installing a third-party plugin ZIP, editing the example's settings, loading it across restarts, routing a catalog install through it, and keeping installed apps after its removal.
 - Private HTTP catalog caching across restarts: fresh reads without a request, conditional reloads, changed content, cache directives, and offline/error recovery.
 - Portable installation, side-by-side update, recovery of a missing launch file, discovery in a separate process, and individual version removal.
 - Rejection of missing metadata, corrupt ZIPs, and a missing launch target; preservation of the old version and successful retries with corrected packages.
@@ -28,3 +30,5 @@ Run `python3 -B tools/test_publish_to_github.py` (`py -3 -B tools/test_publish_t
 ## Check the published catalog
 
 `dotnet run --project SimpleAppHub.Tests -- --verify-published` is a separate, online check. It fetches the default catalog without credentials, installs the native TestApp release in a temporary location, verifies discovery and uninstalls it. On Windows it also opens and closes the installed test window. Run it on a listed OS/architecture after publishing a release or changing a download URL.
+
+On a supported Windows or Linux host, `dotnet run --project SimpleAppHub.Tests -- --verify-blender` downloads the current native portable Blender release (hundreds of MB), installs it in a temporary folder, verifies the version and launch path from the hub's on-disk install record, then uninstalls it. It does not launch Blender. Linux requires XZ Utils for extraction.

@@ -5,6 +5,8 @@ namespace SimpleAppHub.Services;
 // Catalogs is the editable list. Only the bundled sample lives outside settings.
 internal sealed record HubSettings(string[] Catalogs, string[] Roots, string ActiveRoot, bool DefaultCatalogSeeded)
 {
+    public bool BlenderEnabled { get; init; } = true;
+    public Dictionary<string, Dictionary<string, string>> PluginValues { get; init; } = [];
     public static Uri DefaultCatalog { get; } = new("https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json");
     internal static readonly string DefaultFile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SimpleAppHub", "settings.json");
@@ -78,8 +80,12 @@ internal sealed record HubSettings(string[] Catalogs, string[] Roots, string Act
         }
         if (!settings.DefaultCatalogSeeded && !catalogs.Any(c => SameCatalog(c, DefaultCatalog)))
             catalogs.Add(DefaultCatalog);
-        var result = new HubSettings(catalogs.Select(c => c.AbsoluteUri).ToArray(), roots,
-            roots.FirstOrDefault(r => PathComparer.Equals(r, active)) ?? roots[0], true);
+        var result = settings with
+        {
+            Catalogs = catalogs.Select(c => c.AbsoluteUri).ToArray(),
+            Roots = roots, ActiveRoot = roots.FirstOrDefault(r => PathComparer.Equals(r, active)) ?? roots[0],
+            DefaultCatalogSeeded = true, PluginValues = settings.PluginValues ?? []
+        };
         return settings.DefaultCatalogSeeded ? result : PersistSeed(result);
     }
 

@@ -6,7 +6,14 @@ public sealed record AppInfo(string Id, string Name, string Publisher, string Ca
 
 public sealed record AppVersion(string Version, ReleaseChannel Channel, IReadOnlyList<AppPackage> Packages);
 
-public sealed record AppPackage(string FileName, Uri DownloadUri, string? PlatformWarning);
+public enum PortableArchiveFormat { Zip, TarXz }
+
+public sealed record AppPackage(string FileName, Uri DownloadUri, string? PlatformWarning)
+{
+    /// <summary>For upstream portable archives: launch this relative file instead of reading metadata.xml or running package hooks.</summary>
+    public string? PortableLaunchPath { get; init; }
+    public PortableArchiveFormat ArchiveFormat { get; init; } = PortableArchiveFormat.Zip;
+}
 
 public sealed record InstallRequest(AppInfo App, AppVersion Version, AppPackage Package, string Root)
 {
@@ -23,6 +30,23 @@ public interface IPlugin
 {
     string Id { get; }
     string Name { get; }
+}
+
+/// <summary>A text field rendered on this plugin's settings page. Keys are stable across releases.</summary>
+public sealed record PluginSetting(string Key, string Label, string DefaultValue = "", string? Description = null);
+
+/// <summary>Optional. The hub stores values per plugin ID and supplies them before loading its catalog and on Save.</summary>
+public interface IPluginSettings
+{
+    IReadOnlyList<PluginSetting> Settings { get; }
+    void ApplySettings(IReadOnlyDictionary<string, string> values);
+}
+
+/// <summary>Optional replacement for the generated fields. For the desktop host return an Avalonia Control.
+/// Edit the supplied draft, not live settings: the host applies and persists it when the user chooses Save.</summary>
+public interface IPluginSettingsPage<out TView> : IPluginSettings where TView : class
+{
+    TView CreateSettingsPage(IDictionary<string, string> draft);
 }
 
 public interface IAppSourcePlugin : IPlugin

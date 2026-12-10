@@ -152,6 +152,17 @@ internal static class DesktopSmoke
                 Check(notice.IsEffectivelyVisible && notice.Text!.Contains(newer) && notice.Text.Contains("store") &&
                     !hubUpdates.IsVisible && window.OwnedWindows.Count == 0, "New release should only show a store update notice");
 #endif
+                // Removing the bundled source leaves the JSON catalogs alone; that preference survives restart.
+                Control<TabControl>("Pages").SelectedIndex = 3;
+                Check(Control<ListBox>("Apps").Items.Cast<CatalogApp>().Any(e => e.Feed.Key == "plugin:blender")
+                    && Control<StackPanel>("PluginSettingsPage").IsEffectivelyVisible && !Control<Button>("SavePluginSettings").IsVisible,
+                    "Bundled Blender source or its empty settings page is missing");
+                Click("RemovePlugin");
+                Answer("Remove");
+                await Ready();
+                Check(Control<Button>("RestoreBlender").IsVisible && !HubSettings.Load(settings).BlenderEnabled,
+                    "Removing the Blender plugin did not expose reinstallation");
+                Control<TabControl>("Pages").SelectedIndex = 0;
                 var catalogs = Control<ListBox>("CatalogList");
                 Check(catalogs.ItemCount == 3 && !Control<Button>("RemoveCatalog").IsEnabled, "Sample or migrated catalogs missing");
                 Control<Button>("RemoveCatalog").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -325,6 +336,12 @@ internal static class DesktopSmoke
                 while (remote.IsLoading) await Task.Delay(10, timeout.Token);
                 Check(remote.Apps.Count == 1 && Control<TextBlock>("CatalogStatus").Text?.Contains("cache", StringComparison.OrdinalIgnoreCase) == true,
                     "The app did not identify the cached results when the server was unavailable");
+                Control<TabControl>("Pages").SelectedIndex = 3;
+                Check(Control<Button>("RestoreBlender").IsEffectivelyVisible, "Removed Blender plugin was restored on restart");
+                Click("RestoreBlender");
+                await Ready();
+                Check(Control<ListBox>("Apps").Items.Cast<CatalogApp>().Any(e => e.Feed.Key == "plugin:blender")
+                    && HubSettings.Load(settings).BlenderEnabled, "Reinstalling Blender did not restore its catalog");
                 return true;
             }
             finally

@@ -16,6 +16,14 @@ The hub honors `no-store` and `no-cache`. If a server is temporarily unavailable
 
 Run `dotnet run --project SimpleAppHub.Tests` for the offline integration suite. To check the actual published TestApp against a temporary install location, run `dotnet run --project SimpleAppHub.Tests -- --verify-published`.
 
+## Blender and plugins
+
+Select **Blender** in **Catalog** to browse stable builds from the six newest series in [Blender's official archive](https://download.blender.org/release/). Choose a version and install it side by side with other versions. Windows uses `.zip` builds; Linux uses `.tar.xz` and needs XZ Utils (`xz`). MSI/MSIX installers and macOS disk images are not offered.
+
+Open **Plugins** to install a trusted local plugin ZIP, remove a plugin, reload its source, or edit settings provided by the selected plugin. The Blender source ships enabled and can be removed or restored here. Removing a plugin leaves its installed apps in **Installed**. The required **Code Repos** plugin powers the JSON catalogs; individual catalogs are managed separately in **Settings**.
+
+See [Writing a SimpleAppHub plugin](PluginDocs.md) for the plugin manifest, optional settings API, and a working third-party example. The desktop host is published without .NET trimming so APIs used only by plugins remain available.
+
 ## Updating SimpleAppHub itself
 
 The window title shows the running version. Portable builds check [SimpleAppHub releases](https://github.com/zezba9000/SimpleAppHub/releases) at startup without interrupting catalog browsing. Use **Check for updates** at the bottom of the window to check manually. A newer stable release is installed only after you choose **Install and restart**. This is separate from **Catalog → Update to latest**, which updates the selected catalog app.

@@ -12,7 +12,8 @@ namespace SimpleAppHub.Services;
 
 public sealed class AppInstaller : IAppInstaller
 {
-    private sealed record Ownership(string AppId, string Name, string Version, string Launch, string? CatalogKey = null);
+    // Missing SkipPackageHooks denotes a legacy, metadata-based installation.
+    private sealed record Ownership(string AppId, string Name, string Version, string Launch, string? CatalogKey = null, bool SkipPackageHooks = false);
     private static readonly SemaphoreSlim Changes = new(1, 1);
 
     public IReadOnlyList<InstalledApp> ListInstalled(string root)
@@ -58,6 +59,10 @@ public sealed class AppInstaller : IAppInstaller
     private static async Task<InstalledApp> PutAsync(InstallRequest request, IAppSourcePlugin source, bool repair, CancellationToken token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.App.Id);
+        var portableLaunch = request.Package.PortableLaunchPath is { } path ? RelativePath(path) : null;
+        if (request.Package.ArchiveFormat != PortableArchiveFormat.Zip &&
+            !(request.Package.ArchiveFormat == PortableArchiveFormat.TarXz && portableLaunch != null))
+            throw new InvalidDataException("A portable tar.xz package needs an explicit launch path; other formats must be ZIP.");
         var root = NormalizeRoot(request.Root);
         var parent = Path.Combine(root, Component(request.App.Name));
         var dir = Path.Combine(parent, Component(request.Version.Version));
@@ -75,8 +80,14 @@ public sealed class AppInstaller : IAppInstaller
             {
                 Directory.CreateDirectory(stage);
                 await using (var stream = await source.OpenPackageAsync(request.Package, token))
-                    await ExtractAsync(stream, work, stage, token);
-                _ = ReadLaunch(stage);
+                {
+                    if (request.Package.ArchiveFormat == PortableArchiveFormat.TarXz)
+                        await TarXzArchive.ExtractAsync(stream, work, stage, token);
+                    else
+                        await ExtractZipAsync(stream, work, stage, portableLaunch != null, token);
+                }
+                if (portableLaunch != null) RequireLaunchFile(stage, portableLaunch);
+                else _ = ReadLaunch(stage); // Legacy hooks may create the launch target.
                 token.ThrowIfCancellationRequested();
                 CheckDestination();
                 if (repair)
@@ -90,16 +101,14 @@ public sealed class AppInstaller : IAppInstaller
                 {
                     Directory.Move(stage, dir);
                     placed = true;
-                    if (!repair || !await RunScriptAsync(dir, "repair", token))
+                    if (portableLaunch == null && (!repair || !await RunScriptAsync(dir, "repair", token)))
                         await RunScriptAsync(dir, "install", token);
-                    var relative = ReadLaunch(dir);
-                    var launch = Path.Combine(dir, relative);
-                    RejectLinks(launch);
-                    if (!File.Exists(launch)) throw new InvalidDataException($"Launch file does not exist: '{relative}'.");
+                    var relative = portableLaunch ?? ReadLaunch(dir);
+                    var launch = RequireLaunchFile(dir, relative);
                     token.ThrowIfCancellationRequested();
                     // The marker is the commit point; archives aren't allowed to supply it.
                     using (var file = new FileStream(Path.Combine(dir, Marker), FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                        JsonSerializer.Serialize(file, new Ownership(request.App.Id, request.App.Name, request.Version.Version, relative, request.CatalogKey));
+                        JsonSerializer.Serialize(file, new Ownership(request.App.Id, request.App.Name, request.Version.Version, relative, request.CatalogKey, portableLaunch != null));
                     restoreBackup = false;
                     return new InstalledApp(request.App.Id, request.App.Name, request.Version.Version, root, launch) { CatalogKey = request.CatalogKey };
                 }
@@ -147,8 +156,9 @@ public sealed class AppInstaller : IAppInstaller
         await Changes.WaitAsync(cancellationToken);
         try
         {
-            RequireOwner(dir, app.AppId, app.Name, app.Version, app.CatalogKey);
-            await RunScriptAsync(dir, "uninstall", cancellationToken);
+            var owner = RequireOwner(dir, app.AppId, app.Name, app.Version, app.CatalogKey);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!owner.SkipPackageHooks) await RunScriptAsync(dir, "uninstall", cancellationToken);
             RejectLinks(dir);
             if (Attributes(dir) == null) return; // A scripted uninstaller can remove itself.
             var trash = NewWorkPath(parent);
@@ -167,13 +177,28 @@ public sealed class AppInstaller : IAppInstaller
     private static string NewWorkPath(string parent) =>
         Path.Combine(parent, ReservedPrefix + Guid.NewGuid().ToString("N"));
 
+    private static string RequireLaunchFile(string dir, string relative)
+    {
+        var launch = Path.Combine(dir, relative);
+        RejectLinks(launch);
+        if (!File.Exists(launch)) throw new InvalidDataException($"Launch file does not exist: '{relative}'.");
+        return launch;
+    }
+
     private static void CleanWork(string path)
     {
         try
         {
             RejectLinks(path);
             // Directory.Delete removes nested symlinks/junctions themselves, not their targets.
-            Directory.Delete(path, recursive: true);
+            try { Directory.Delete(path, recursive: true); }
+            catch (UnauthorizedAccessException) when (!OperatingSystem.IsWindows())
+            {
+                // Upstream archives can contain read-only directories. Only relax modes
+                // in the retired work tree, never follow directory links into live data.
+                MakeDirectoriesRemovable(path);
+                Directory.Delete(path, recursive: true);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -200,11 +225,12 @@ public sealed class AppInstaller : IAppInstaller
         return owner;
     }
 
-    private static void RequireOwner(string dir, string appId, string name, string version, string? catalogKey)
+    private static Ownership RequireOwner(string dir, string appId, string name, string version, string? catalogKey)
     {
         var owner = ReadOwner(dir, name, version);
         if (owner.AppId != appId || (owner.CatalogKey is not null && owner.CatalogKey != catalogKey))
             throw new InvalidDataException($"'{dir}' belongs to a different app.");
+        return owner;
     }
 
     private static async Task<bool> RunScriptAsync(string dir, string action, CancellationToken token)

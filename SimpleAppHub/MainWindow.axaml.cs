@@ -19,7 +19,9 @@ public partial class MainWindow : Window
     private readonly string _catalogCacheDirectory;
     private HubSettings _settings = HubSettings.Defaults();
     private readonly List<CatalogFeed> _feeds = [];
+    private IEnumerable<CatalogFeed> AllFeeds => _feeds.Concat(_pluginFeeds.Values);
     private IReadOnlyList<AppVersion> _versions = [];
+    private CatalogApp? _loadingVersions;
     private IReadOnlyList<InstalledApp> _installed = [];
     private bool _changingLocations;
     private bool _refreshingResults;
@@ -48,6 +50,8 @@ public partial class MainWindow : Window
         _client = new HttpClient(handler);
         _cookies = handler is HttpClientHandler { UseCookies: true } http ? http.CookieContainer : null;
         InitializeComponent();
+        _pluginStore = new PluginStore(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsFile))!, "Plugins"));
+        WirePluginPage();
         Title += $" v{HubRelease.Current}";
         Channels.ItemsSource = Enum.GetValues<ReleaseChannel>();
         Channels.SelectedItem = ReleaseChannel.Release;
@@ -106,7 +110,7 @@ public partial class MainWindow : Window
             }
         };
 #endif
-        Closed += (_, _) => _client.Dispose();
+        Closed += (_, _) => { _client.Dispose(); _pluginStore.Dispose(); };
         RefreshActions();
     }
 
@@ -125,10 +129,11 @@ public partial class MainWindow : Window
             await LoadConfiguredFeedAsync(_feeds[0]);
             await Task.WhenAll(_feeds.Skip(1).Where(f => f.Address.IsFile).Select(f => LoadConfiguredFeedAsync(f))
                 .Append(RefreshInstalledAsync()));
+            LoadPlugins();
         });
         Status.Text = string.Join("  ", new[] { settingsError, Status.Text }.Where(s => !string.IsNullOrEmpty(s)));
         // Remote loading continues with the local catalogs, library and Settings already usable.
-        await Task.WhenAll(_feeds.Where(f => !f.Address.IsFile).ToArray().Select(f => LoadConfiguredFeedAsync(f)));
+        await Task.WhenAll(AllFeeds.Where(f => !f.Address.IsFile).ToArray().Select(f => LoadConfiguredFeedAsync(f)));
     }
 
     private async Task RunAsync(Func<Task> action)
@@ -154,7 +159,7 @@ public partial class MainWindow : Window
         try
         {
             await feed.ReloadAsync(revalidate);
-            if (_feeds.Contains(feed)) RefreshCatalogApps();
+            if (AllFeeds.Contains(feed)) RefreshCatalogApps();
         }
         catch (Exception ex) { feed.LoadError = $"Could not load {feed.Label}: {ex.Message}"; }
         finally
@@ -166,7 +171,7 @@ public partial class MainWindow : Window
 
     private void ShowCatalogStatus()
     {
-        var messages = _feeds.Select(f => f.IsLoading ? $"Loading {f.Label}…" : f.LoadError).OfType<string>();
+        var messages = AllFeeds.Select(f => f.IsLoading ? $"Loading {f.Label}…" : f.LoadError).OfType<string>();
         CatalogStatus.Text = string.Join(Environment.NewLine, messages);
         CatalogStatus.IsVisible = CatalogStatus.Text.Length > 0;
         ToolTip.SetTip(CatalogStatus, CatalogStatus.Text);
@@ -246,7 +251,7 @@ public partial class MainWindow : Window
     private void RefreshCatalogApps()
     {
         string? category = Categories.SelectedIndex > 0 ? Categories.SelectedItem as string : null;
-        var categories = new[] { "All categories" }.Concat(_feeds.SelectMany(f => f.Apps).Select(e => e.App.Category)
+        var categories = new[] { "All categories" }.Concat(AllFeeds.SelectMany(f => f.Apps).Select(e => e.App.Category)
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)).ToArray();
         _refreshingResults = true;
         try
@@ -262,7 +267,7 @@ public partial class MainWindow : Window
     {
         string query = Search.Text?.Trim() ?? "";
         string? category = Categories.SelectedIndex > 0 ? Categories.SelectedItem as string : null;
-        var matches = _feeds.SelectMany(f => f.Apps).Where(e =>
+        var matches = AllFeeds.SelectMany(f => f.Apps).Where(e =>
             (category is null || string.Equals(e.App.Category, category, StringComparison.OrdinalIgnoreCase)) &&
             (e.App.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || e.App.Publisher.Contains(query, StringComparison.OrdinalIgnoreCase)
              || e.App.Description.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
@@ -280,9 +285,11 @@ public partial class MainWindow : Window
 
     private async Task LoadVersionsAsync()
     {
+        var entry = Apps.SelectedItem as CatalogApp;
+        _loadingVersions = entry;
         _versions = [];
         FilterVersions();
-        if (Apps.SelectedItem is not CatalogApp entry) return;
+        if (entry == null) return;
         try
         {
             var versions = await entry.Feed.Source.GetVersionsAsync(entry.App);
@@ -293,6 +300,10 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             if (Apps.SelectedItem == entry) Status.Text = ex.Message;
+        }
+        finally
+        {
+            if (_loadingVersions == entry) { _loadingVersions = null; RefreshActions(); }
         }
     }
 
@@ -333,7 +344,8 @@ public partial class MainWindow : Window
             && selected.AddressText != CatalogAddress.Text?.Trim();
         ReloadCatalog.IsEnabled = CatalogList.SelectedItem is CatalogFeed { IsLoading: false };
         RemoveCatalog.IsEnabled = CatalogList.SelectedItem is CatalogFeed { IsSample: false };
-        PackageNote.Text = package == null ? "No package for this operating system in this channel."
+        PackageNote.Text = _loadingVersions != null && _loadingVersions == entry ? "Loading versions…"
+            : package == null ? "No package for this operating system in this channel."
             : !exists && Occupied(version) ? "This version folder is already used by another app or catalog."
             : package.PlatformWarning ?? (exists ? "This version is installed at the selected location." : "Ready to install at the selected location.");
     }

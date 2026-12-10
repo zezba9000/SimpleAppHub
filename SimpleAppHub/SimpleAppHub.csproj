@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PublishTrimmed">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
@@ -9,12 +9,10 @@
     <ApplicationIcon>Assets/AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
   <Import Project="../../SimpleUpdate/tools/TrimmedPublish.props" Condition="'$(EnableBuiltInUpdates)' == 'true' And '$(PublishTrimmed)' == 'true'" />
-  <!-- Store builds can be trimmed without checking out SimpleUpdate. The hub's settings
-       and catalog models still use reflection-based System.Text.Json serialization. -->
-  <PropertyGroup Condition="'$(EnableBuiltInUpdates)' != 'true' And '$(PublishTrimmed)' == 'true'">
-    <TrimMode>partial</TrimMode>
-    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
-    <BuiltInComInteropSupport Condition="$(RuntimeIdentifier.StartsWith('win-'))">true</BuiltInComInteropSupport>
+  <!-- The shared release publisher requests trimming. Third-party plugins are unknown
+       at publish time: retain framework assemblies and APIs used only by those plugins. -->
+  <PropertyGroup>
+    <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(EnableBuiltInUpdates)' == 'true'">
@@ -31,6 +29,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="SimpleAppHub.Tests" />
     <ProjectReference Include="..\SimpleAppHub.Plugin\SimpleAppHub.Plugin.csproj" />
+    <ProjectReference Include="..\SimpleAppHub.Plugin.Blender\SimpleAppHub.Plugin.Blender.csproj" />
     <ProjectReference Include="..\SimpleAppHub.Plugin.CodeRepos\SimpleAppHub.Plugin.CodeRepos.csproj" />
   </ItemGroup>
   <ItemGroup>

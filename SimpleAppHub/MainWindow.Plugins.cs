@@ -3,6 +3,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using SimpleAppHub.Plugin;
 using SimpleAppHub.Plugin.Blender;
+using SimpleAppHub.Plugin.Krita;
 using SimpleAppHub.Services;
 
 namespace SimpleAppHub;
@@ -65,6 +66,9 @@ public partial class MainWindow
     private PluginItem BlenderItem() => new("blender", "Blender", _settings.BlenderEnabled ? new BlenderSource(_client) : null,
         "Provides portable Blender builds from blender.org. Disabling this source leaves installed versions in your library.", _settings.BlenderEnabled);
 
+    private PluginItem KritaItem() => new("krita", "Krita", _settings.KritaEnabled ? new KritaSource(_client) : null,
+        "Provides Krita’s portable Windows ZIPs and Linux AppImages from KDE. Disabling this source keeps your installed versions.", _settings.KritaEnabled);
+
     private PluginItem CodeReposItem() => new("coderepos", "Code Repos", null,
         "Provides the bundled sample and JSON catalogs. Disabling this source keeps your saved catalog addresses and installed apps.", _settings.CodeReposEnabled);
 
@@ -72,6 +76,7 @@ public partial class MainWindow
     {
         AddPlugin(CodeReposItem());
         AddPlugin(BlenderItem());
+        AddPlugin(KritaItem());
         try
         {
             foreach (var installed in _pluginStore.Load()) AddPlugin(ExternalItem(installed));
@@ -204,6 +209,7 @@ public partial class MainWindow
         var next = item.Id switch
         {
             "blender" => _settings with { BlenderEnabled = enabled },
+            "krita" => _settings with { KritaEnabled = enabled },
             "coderepos" => _settings with { CodeReposEnabled = enabled },
             _ => throw new InvalidOperationException($"Unknown built-in plugin '{item.Id}'.")
         };
@@ -217,7 +223,7 @@ public partial class MainWindow
         else
         {
             if (_pluginFeeds.Remove(item.Id, out var old)) CancelFeedLoads([old]);
-            AddPlugin(BlenderItem());
+            AddPlugin(item.Id == "krita" ? KritaItem() : BlenderItem());
             RefreshCatalogApps();
             ShowCatalogStatus();
         }

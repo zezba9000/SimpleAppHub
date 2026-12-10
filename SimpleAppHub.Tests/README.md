@@ -14,6 +14,7 @@ The runner references the desktop app and uses Avalonia's headless backend for t
 
 - Catalog fields, release order and channels, relative download URLs, exact download bytes, OS-family filtering, and nonblocking architecture/version mismatches.
 - Blender's stable archive and beta build feeds, channel filtering, exclusion of installers, and portable archive installation.
+- Krita's KDE listings, portable Windows ZIP and Linux AppImage selection, and the single-file AppImage lifecycle.
 - Built-in plugins cannot be removed. Disabling them persists across restarts without losing JSON catalogs, settings or installed apps.
 - Installing a third-party plugin ZIP, editing the example's settings, loading it across restarts, routing a catalog install through it, and keeping installed apps after its removal.
 - Private HTTP catalog caching across restarts: fresh reads without a request, conditional reloads, changed content, cache directives, and offline/error recovery.
@@ -33,3 +34,5 @@ Run `python3 -B tools/test_publish_to_github.py` (`py -3 -B tools/test_publish_t
 `dotnet run --project SimpleAppHub.Tests -- --verify-published` is a separate, online check. It fetches the default catalog without credentials, installs the native TestApp release in a temporary location, verifies discovery and uninstalls it. On Windows it also opens and closes the installed test window. Run it on a listed OS/architecture after publishing a release or changing a download URL.
 
 On a supported Windows or Linux host, `dotnet run --project SimpleAppHub.Tests -- --verify-blender` downloads the current native portable Blender release (hundreds of MB), installs it in a temporary folder, verifies the version and launch path from the hub's on-disk install record, then uninstalls it. Append `beta` to exercise the newest available native beta instead. Neither check launches Blender. Linux requires XZ Utils for extraction.
+
+Use `dotnet run --project SimpleAppHub.Tests -- --verify-krita` (or `--verify-krita beta`) for the same check against KDE's real Krita packages. It does not launch Krita or run an installer.

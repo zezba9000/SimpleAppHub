@@ -12,6 +12,7 @@ SimpleAppHub.slnx
 ├── SimpleAppHub/                     # Avalonia desktop app, installer, settings, bundled sample
 ├── SimpleAppHub.Plugin.CodeRepos/    # First-party JSON catalog source
 ├── SimpleAppHub.Plugin.Blender/      # Official portable Blender builds
+├── SimpleAppHub.Plugin.Krita/        # Official Krita portable ZIPs and AppImages
 ├── examples/GreetingPlugin/          # Buildable third-party source with settings
 └── SimpleAppHub.Tests/               # Offline package lifecycle checks
 ```
@@ -32,7 +33,7 @@ The first milestone is a working catalog-to-install flow. To try it without a se
 
 `SimpleAppHub/Sample/catalog.json` is the reference catalog. It contains an `apps` array; each app has an `id`, display metadata, a `repository`, and `versions` in newest-first order. Each version lists its `version`, `channel`, and `packages` (zip URLs or paths relative to the catalog). The build generates the sample zips from `SimpleAppHub/Sample/WelcomeGuide/`.
 
-The hub starts with two JSON catalogs: the protected **Bundled sample** and [**SimpleAppHub Catalogs**](https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json), labeled **(default)**. The remote is added once when upgrading older settings, without replacing custom feeds or install locations. If it is slow or offline, the sample, installed apps, and Settings remain usable. Blender and installed source plugins contribute additional Catalog results without adding URLs to these settings.
+The hub starts with two JSON catalogs: the protected **Bundled sample** and [**SimpleAppHub Catalogs**](https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json), labeled **(default)**. The remote is added once when upgrading older settings, without replacing custom feeds or install locations. If it is slow or offline, the sample, installed apps, and Settings remain usable. Blender, Krita, and installed source plugins contribute additional Catalog results without adding URLs to these settings.
 
 In **Settings → Catalog sources**, add a JSON catalog by HTTP(S) URL or absolute file path. Select a source to reload it, change its address with **Save address**, or remove it. Only the sample is protected. Editing or removing the default persists across restarts and leaves installed apps on disk. The Catalog tab searches all loaded sources together; each result names its source.
 

@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using SimpleAppHub.Plugin;
+using SimpleAppHub.Plugin.Blender;
+using SimpleAppHub.Plugin.Krita;
 using SimpleAppHub.Services;
 
 namespace SimpleAppHub.Tests;
@@ -10,9 +12,11 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
-        if (args is ["--verify-blender"] or ["--verify-blender", "beta"])
+        if (args is ["--verify-blender" or "--verify-krita"] or ["--verify-blender" or "--verify-krita", "beta"])
         {
-            try { await PublishedBlenderSmoke.RunAsync(args.Length == 2 ? ReleaseChannel.Beta : ReleaseChannel.Release); return 0; }
+            using var client = new HttpClient();
+            IAppSourcePlugin source = args[0] == "--verify-krita" ? new KritaSource(client) : new BlenderSource(client);
+            try { await PublishedPortableSmoke.RunAsync(source, args.Length == 2 ? ReleaseChannel.Beta : ReleaseChannel.Release); return 0; }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
         }
         if (args is ["--verify-published"])
@@ -32,6 +36,9 @@ internal static class Program
             ("Host OS families, aliases and releases without host builds", CatalogHostFamilyAsync),
             ("Blender portable releases and platform selection", BlenderSourceTests.RunAsync),
             ("Blender channel switching with an outstanding release lookup", BlenderChannelPageTests.RunAsync),
+            ("Krita portable builds, version discovery and platform selection", KritaSourceTests.RunAsync),
+            ("Krita catalog install, disable, offline rediscovery and re-enable", KritaPageTests.RunAsync),
+            ("Single-file AppImage lifecycle", AppImageTests.RunAsync),
             ("Upstream portable archive lifecycle", PortableArchiveTests.RunAsync),
             ("Third-party plugin package lifecycle", PluginStoreTests.RunAsync),
             ("Built-in enable/disable, startup persistence and installed app ownership", BuiltInPluginTests.RunAsync),

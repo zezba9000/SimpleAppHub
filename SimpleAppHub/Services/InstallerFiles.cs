@@ -93,6 +93,32 @@ internal static class InstallerFiles
     // Keep rwx bits, never apply archive-supplied setuid/setgid/sticky bits.
     internal const UnixFileMode Permissions = (UnixFileMode)0x1ff;
 
+    internal static string AppImageFileName(string? name)
+    {
+        if (name == null || name.StartsWith('.') || !name.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("A portable AppImage needs a non-hidden .AppImage filename as its launch path.");
+        return Component(name); // No path separators, device names, or reserved installer names.
+    }
+
+    internal static async Task WriteAppImageAsync(Stream input, string stage, string name, CancellationToken token)
+    {
+        // AppImage puts its type marker in the ELF identification bytes. Check the prefix
+        // before copying the rest; neither seek nor execute the downloaded file.
+        var ident = new byte[16];
+        if (await input.ReadAtLeastAsync(ident, ident.Length, throwOnEndOfStream: false, token) != ident.Length ||
+            !ident.AsSpan(0, 4).SequenceEqual("\u007fELF"u8) ||
+            !ident.AsSpan(8, 2).SequenceEqual("AI"u8) || ident[10] is not (1 or 2))
+            throw new InvalidDataException("The download is not a recognized AppImage (expected an ELF header with an AppImage type 1 or 2 marker).");
+
+        var path = Path.Combine(stage, name);
+        RejectLinks(path);
+        await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        await file.WriteAsync(ident, token);
+        await input.CopyToAsync(file, token);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(path, File.GetUnixFileMode(path) | UnixFileMode.UserExecute);
+    }
+
     internal static async Task ExtractZipAsync(Stream input, string work, string stage, bool portable, CancellationToken token)
     {
         // ZipArchive otherwise buffers a non-seekable HTTP response entirely in memory.

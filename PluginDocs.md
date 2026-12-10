@@ -29,7 +29,7 @@ In **Plugins → Browse**, select `GreetingPlugin.zip` and choose **Install plug
 }
 ```
 
-`assembly` is a relative path inside the ZIP. `type` is the namespace-qualified type in that DLL. The ID must match the plugin instance's `Id`; use a unique ASCII letters/digits/dot/hyphen/underscore ID such as `yourcompany.source`. `blender` and `coderepos` are reserved. Keep the ID unchanged between releases: settings and installed app ownership use it.
+`assembly` is a relative path inside the ZIP. `type` is the namespace-qualified type in that DLL. The ID must match the plugin instance's `Id`; use a unique ASCII letters/digits/dot/hyphen/underscore ID such as `yourcompany.source`. `blender`, `coderepos`, and `krita` are reserved. Keep the ID unchanged between releases: settings and installed app ownership use it.
 
 Bundle private managed dependency DLLs next to your entry DLL. Each plugin has its own assembly load context. Don't include the .NET runtime, the hub executable, or a private `SimpleAppHub.Plugin.dll`. Managed assemblies load from the package, not an extracted installation directory. Embed resources in your assembly; don't assume that `Assembly.Location` points at a plugin DLL on disk. A plugin that owns resources can implement `IDisposable`. To replace a plugin with the same ID, remove the old one and install the new ZIP.
 
@@ -42,6 +42,8 @@ Bundle private managed dependency DLLs next to your entry DLL. Each plugin has i
 - Override `RefreshCatalogAsync` if **Plugins → Reload source** needs to bypass a cache (the default calls `GetCatalogAsync`). If a successful catalog read served stale data, explain it in `LastCacheWarning`. Respect cancellation and propagate failures so the hub can report them.
 
 Ordinary app packages are ZIPs with root `metadata.xml`, for example `<metadata><launch>bin/myapp</launch></metadata>`. The host validates paths and handles optional install, repair and uninstall hooks. For an unmodified upstream portable archive, set `AppPackage.PortableLaunchPath` to the actual executable relative to the archive root, including any enclosing directory. Use `ArchiveFormat = PortableArchiveFormat.Zip` (default) or `TarXz`. The host uses that path instead of metadata and **does not execute package hooks**. Tar/XZ extraction requires XZ Utils on the installation system. The [Blender source](SimpleAppHub.Plugin.Blender/BlenderSource.cs) demonstrates both layouts.
+
+For a Linux AppImage, use `PortableArchiveFormat.AppImage` and set `PortableLaunchPath` to the `.AppImage` filename (no directories). Return the upstream file itself from `OpenPackageAsync`; the host saves it as an executable without extracting it or running hooks. The [Krita source](SimpleAppHub.Plugin.Krita/) uses this format on Linux and a portable ZIP on Windows.
 
 The host writes `.simpleapphub-install.json` in each installed version's directory with the selected `AppVersion.Version`, app and source identity, and relative launch path. **Installed** reads this record directly, even offline or after the plugin is removed. Do not query the installed executable for its version or supply this host-owned file in an archive.
 

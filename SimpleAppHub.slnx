@@ -3,6 +3,7 @@
   <Project Path="SimpleAppHub.Plugin/SimpleAppHub.Plugin.csproj" />
   <Project Path="SimpleAppHub.Plugin.Blender/SimpleAppHub.Plugin.Blender.csproj" />
   <Project Path="SimpleAppHub.Plugin.CodeRepos/SimpleAppHub.Plugin.CodeRepos.csproj" />
+  <Project Path="SimpleAppHub.Plugin.Krita/SimpleAppHub.Plugin.Krita.csproj" />
   <Project Path="SimpleAppHub.Tests/SimpleAppHub.Tests.csproj" />
   <Folder Name="/Examples/">
     <Project Path="examples/GreetingPlugin/GreetingPlugin.csproj" />

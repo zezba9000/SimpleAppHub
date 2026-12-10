@@ -16,11 +16,13 @@ The hub honors `no-store` and `no-cache`. If a server is temporarily unavailable
 
 Run `dotnet run --project SimpleAppHub.Tests` for the offline integration suite. To check the actual published TestApp against a temporary install location, run `dotnet run --project SimpleAppHub.Tests -- --verify-published`.
 
-## Blender and plugins
+## Built-in app sources
 
 Select **Blender** in **Catalog**. **Release** lists stable builds from the six newest series in [Blender's release archive](https://download.blender.org/release/). Choose **Beta** for portable builds marked beta in Blender's [daily builds](https://builder.blender.org/download/daily/) and [daily archive](https://builder.blender.org/download/daily/archive/). Betas have distinct build IDs and install alongside stable versions; alpha builds and release candidates are excluded. Windows uses `.zip` builds; Linux uses `.tar.xz` and needs XZ Utils (`xz`). MSI/MSIX installers and macOS disk images are not offered.
 
-In **Plugins**, the built-in **Blender** and **Code Repos** plugins can be disabled or re-enabled, never removed. Disabling Code Repos pauses the bundled sample and your JSON catalogs without deleting any addresses. Both toggles persist across restarts. Plugins installed from trusted local ZIPs still offer **Remove plugin**. In either case, already-installed apps remain available in **Installed**.
+Select **Krita** in **Catalog** for portable digital painting builds from KDE. **Release** lists [current releases](https://download.kde.org/stable/krita/) and selected older versions from the [KDE archive](https://download.kde.org/Attic/krita/); **Beta** lists [published betas](https://download.kde.org/unstable/krita/). Windows gets the application ZIP, not the setup EXE or debug symbols. Linux gets the standalone AppImage. Each version installs in its own folder and is tracked from the hub’s install record. There is no macOS package in this source.
+
+In **Plugins**, the built-in **Blender**, **Krita**, and **Code Repos** plugins can be disabled or re-enabled, never removed. Disabling Code Repos pauses the bundled sample and your JSON catalogs without deleting any addresses. These choices persist across restarts. Plugins installed from trusted local ZIPs still offer **Remove plugin**. In either case, already-installed apps remain available in **Installed**.
 
 See [Writing a SimpleAppHub plugin](PluginDocs.md) for the plugin manifest, optional settings API, and a working third-party example. The desktop host is published without .NET trimming so APIs used only by plugins remain available.
 

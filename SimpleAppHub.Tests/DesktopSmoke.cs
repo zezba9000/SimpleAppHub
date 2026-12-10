@@ -154,6 +154,16 @@ internal static class DesktopSmoke
 #endif
                 // Disabling a bundled source leaves the JSON catalogs alone; that preference survives restart.
                 Control<TabControl>("Pages").SelectedIndex = 3;
+                var plugins = Control<ListBox>("PluginList");
+                var blender = plugins.SelectedItem;
+                plugins.SelectedItem = plugins.Items.Single(p => p!.ToString() == "Krita (built-in, enabled)");
+                Check(Control<ListBox>("Apps").Items.Cast<CatalogApp>().Any(e => e.Feed.Key == "plugin:krita") &&
+                    !Control<Button>("RemovePlugin").IsVisible && Control<StackPanel>("PluginSettingsPage").IsEffectivelyVisible,
+                    "Krita should be an enabled, non-removable built-in with a settings page on upgrade");
+                Click("ToggleBuiltIn");
+                Check(!HubSettings.Load(settings).KritaEnabled && Control<ListBox>("Apps").Items.Cast<CatalogApp>().All(e => e.Feed.Key != "plugin:krita"),
+                    "Disabling Krita did not hide only its catalog");
+                plugins.SelectedItem = blender;
                 Check(Control<ListBox>("Apps").Items.Cast<CatalogApp>().Any(e => e.Feed.Key == "plugin:blender")
                     && Control<StackPanel>("PluginSettingsPage").IsEffectivelyVisible && !Control<Button>("SavePluginSettings").IsVisible,
                     "Bundled Blender source or its empty settings page is missing");
@@ -347,6 +357,11 @@ internal static class DesktopSmoke
                 await Ready();
                 Check(Control<ListBox>("Apps").Items.Cast<CatalogApp>().Any(e => e.Feed.Key == "plugin:blender")
                     && HubSettings.Load(settings).BlenderEnabled, "Enabling Blender did not restore its catalog");
+                plugins = Control<ListBox>("PluginList");
+                plugins.SelectedItem = plugins.Items.Single(p => p!.ToString() == "Krita (built-in, disabled)");
+                Click("ToggleBuiltIn");
+                Check(Control<ListBox>("Apps").Items.Cast<CatalogApp>().Any(e => e.Feed.Key == "plugin:krita") &&
+                    HubSettings.Load(settings).KritaEnabled, "Re-enabling Krita did not restore its catalog");
                 return true;
             }
             finally

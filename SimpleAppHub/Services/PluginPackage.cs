@@ -69,7 +69,7 @@ internal sealed class PluginPackage
         InstallerFiles.Component(id);
         if (id.StartsWith('.') || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_')))
             throw new InvalidDataException($"Invalid plugin ID '{id}'; use letters, digits, dots, hyphens or underscores.");
-        if (id.Equals("coderepos", StringComparison.OrdinalIgnoreCase) || id.Equals("blender", StringComparison.OrdinalIgnoreCase))
+        if (id.ToLowerInvariant() is "coderepos" or "blender" or "krita")
             throw new InvalidDataException($"'{id}' is a built-in plugin ID.");
         return id;
     }

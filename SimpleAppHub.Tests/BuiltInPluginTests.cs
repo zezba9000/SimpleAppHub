@@ -36,6 +36,7 @@ internal static class BuiltInPluginTests
             T Get<T>(string name) where T : Control => window.FindControl<T>(name)!;
             void Click(string name) => Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             async Task Until(Func<bool> done) { while (!done()) await Task.Delay(10, timeout.Token); }
+            IEnumerable<CatalogApp> Apps() => Get<ListBox>("Apps").Items.Cast<CatalogApp>();
             void SelectCodeRepos()
             {
                 Get<TabControl>("Pages").SelectedIndex = 3;
@@ -61,20 +62,21 @@ internal static class BuiltInPluginTests
                 await Until(() => cancelled == 2);
                 var saved = HubSettings.Load(settings);
                 if (saved.CodeReposEnabled || saved.BlenderEnabled || !saved.Catalogs.SequenceEqual(addresses) ||
-                    Get<ListBox>("Apps").ItemCount != 0 || !File.Exists(installed.LaunchFile))
+                    !Apps().Select(e => e.Feed.Key).SequenceEqual(["plugin:krita"]) || !File.Exists(installed.LaunchFile))
                     throw new Exception("Disabling Code Repos lost configuration, left results or changed the installation");
                 window.Close();
                 window = NewWindow();
                 window.Show();
                 await Until(() => Get<ListBox>("Library").ItemCount == 1 && Get<TabControl>("Pages").IsEnabled);
                 SelectCodeRepos();
-                if (catalogRequests != 2 || Get<ListBox>("Apps").ItemCount != 0 || !Get<TextBlock>("CatalogsDisabledNotice").IsVisible ||
+                if (catalogRequests != 2 || !Apps().Select(e => e.Feed.Key).SequenceEqual(["plugin:krita"]) || !Get<TextBlock>("CatalogsDisabledNotice").IsVisible ||
                     !Equals(Get<Button>("ToggleBuiltIn").Content, "Enable plugin"))
                     throw new Exception("Disabled JSON sources were loaded at startup");
                 Click("ToggleBuiltIn");
-                await Until(() => catalogRequests == 4 && Get<ListBox>("Apps").ItemCount == 1);
+                await Until(() => catalogRequests == 4 && Apps().Any(e => e.Feed.IsSample));
                 stalled.SetResult();
                 await Until(() => Get<ListBox>("CatalogList").Items.Cast<CatalogFeed>().All(f => !f.IsLoading));
+                Get<ListBox>("Apps").SelectedItem = Apps().Single(e => e.Feed.IsSample);
                 if (Get<ListBox>("CatalogList").ItemCount != 3 || !HubSettings.Load(settings).CodeReposEnabled ||
                     !Get<Button>("Repair").IsEnabled || !Get<Border>("CatalogControls").IsVisible)
                     throw new Exception("Re-enabling Code Repos did not restore saved catalogs and installation ownership");

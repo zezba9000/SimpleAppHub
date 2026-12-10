@@ -59,10 +59,15 @@ public sealed class AppInstaller : IAppInstaller
     private static async Task<InstalledApp> PutAsync(InstallRequest request, IAppSourcePlugin source, bool repair, CancellationToken token)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.App.Id);
-        var portableLaunch = request.Package.PortableLaunchPath is { } path ? RelativePath(path) : null;
-        if (request.Package.ArchiveFormat != PortableArchiveFormat.Zip &&
-            !(request.Package.ArchiveFormat == PortableArchiveFormat.TarXz && portableLaunch != null))
-            throw new InvalidDataException("A portable tar.xz package needs an explicit launch path; other formats must be ZIP.");
+        var format = request.Package.ArchiveFormat;
+        var path = request.Package.PortableLaunchPath;
+        var portableLaunch = format switch
+        {
+            PortableArchiveFormat.Zip => path == null ? null : RelativePath(path),
+            PortableArchiveFormat.TarXz => RelativePath(path ?? throw new InvalidDataException("A portable tar.xz package needs an explicit launch path.")),
+            PortableArchiveFormat.AppImage => AppImageFileName(path),
+            _ => throw new InvalidDataException($"Unsupported package format: {format}.")
+        };
         var root = NormalizeRoot(request.Root);
         var parent = Path.Combine(root, Component(request.App.Name));
         var dir = Path.Combine(parent, Component(request.Version.Version));
@@ -81,7 +86,9 @@ public sealed class AppInstaller : IAppInstaller
                 Directory.CreateDirectory(stage);
                 await using (var stream = await source.OpenPackageAsync(request.Package, token))
                 {
-                    if (request.Package.ArchiveFormat == PortableArchiveFormat.TarXz)
+                    if (format == PortableArchiveFormat.AppImage)
+                        await WriteAppImageAsync(stream, stage, portableLaunch!, token);
+                    else if (format == PortableArchiveFormat.TarXz)
                         await TarXzArchive.ExtractAsync(stream, work, stage, token);
                     else
                         await ExtractZipAsync(stream, work, stage, portableLaunch != null, token);

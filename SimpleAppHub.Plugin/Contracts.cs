@@ -6,11 +6,12 @@ public sealed record AppInfo(string Id, string Name, string Publisher, string Ca
 
 public sealed record AppVersion(string Version, ReleaseChannel Channel, IReadOnlyList<AppPackage> Packages);
 
-public enum PortableArchiveFormat { Zip, TarXz }
+public enum PortableArchiveFormat { Zip, TarXz, AppImage }
 
 public sealed record AppPackage(string FileName, Uri DownloadUri, string? PlatformWarning)
 {
-    /// <summary>For upstream portable archives: launch this relative file instead of reading metadata.xml or running package hooks.</summary>
+    /// <summary>For upstream portable packages: launch this relative file instead of reading metadata.xml or running hooks.
+    /// For an AppImage, this is the single .AppImage filename under which the download is installed.</summary>
     public string? PortableLaunchPath { get; init; }
     public PortableArchiveFormat ArchiveFormat { get; init; } = PortableArchiveFormat.Zip;
 }

@@ -31,6 +31,7 @@
     <ProjectReference Include="..\SimpleAppHub.Plugin\SimpleAppHub.Plugin.csproj" />
     <ProjectReference Include="..\SimpleAppHub.Plugin.Blender\SimpleAppHub.Plugin.Blender.csproj" />
     <ProjectReference Include="..\SimpleAppHub.Plugin.CodeRepos\SimpleAppHub.Plugin.CodeRepos.csproj" />
+    <ProjectReference Include="..\SimpleAppHub.Plugin.Krita\SimpleAppHub.Plugin.Krita.csproj" />
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets/AppIcon.png" />

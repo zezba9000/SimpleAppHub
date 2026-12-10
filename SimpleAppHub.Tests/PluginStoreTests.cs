@@ -34,7 +34,7 @@ internal static class PluginStoreTests
                 Check(a is not PluginFixtureA && a is IDisposable, "Wrong load context or unshared contract identity.");
                 Check(ReferenceEquals(store.Load().First().Instance, a), "Listing activated a plugin twice.");
                 Throws<IOException>(() => store.Install(Package("FIXTURE.A", typeof(PluginFixtureB))));
-                foreach (var id in new[] { "blender", "CodeRepos", "../bad" })
+                foreach (var id in new[] { "blender", "CodeRepos", "KriTa", "../bad" })
                     Throws<InvalidDataException>(() => store.Install(Package(id, typeof(PluginFixtureA))));
                 Throws<InvalidDataException>(() => store.Install(Package("wrong.id", typeof(PluginFixtureA))));
                 Throws<InvalidDataException>(() => store.Install(Package("wrong.type", typeof(string))));

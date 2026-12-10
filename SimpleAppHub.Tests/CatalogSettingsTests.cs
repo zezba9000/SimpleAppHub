@@ -24,6 +24,12 @@ internal static class CatalogSettingsTests
                 Check(Path.IsPathFullyQualified(homeRoot) && fresh.ActiveRoot == homeRoot &&
                     HubSettings.Load(file).Roots.SequenceEqual([homeRoot]), "New Linux installs must default to ~/SimpleAppHub.");
             }
+            else if (OperatingSystem.IsMacOS())
+            {
+                const string applicationsRoot = "/Applications/SimpleAppHub";
+                Check(fresh.ActiveRoot == applicationsRoot && HubSettings.Load(file).Roots.SequenceEqual([applicationsRoot]),
+                    "New macOS installs must default to /Applications/SimpleAppHub.");
+            }
             Check(fresh.DefaultCatalogSeeded && fresh.Catalogs.SequenceEqual([remote]), "First run did not seed the remote.");
             Check(File.Exists(file) && HubSettings.Load(file).Catalogs.SequenceEqual([remote]), "Seed was not persisted.");
 

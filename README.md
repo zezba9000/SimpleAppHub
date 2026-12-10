@@ -18,7 +18,7 @@ Run `dotnet run --project SimpleAppHub.Tests` for the offline integration suite.
 
 ## Installing and updating apps
 
-On Linux, new setups install apps in `~/SimpleAppHub` (for example, `~/SimpleAppHub/Blender/latest/`). Existing setups keep their saved locations. To use the new location without moving older installs, add its absolute path in **Settings** and keep the old location listed.
+On macOS, new setups install managed apps in `/Applications/SimpleAppHub` (for example, `/Applications/SimpleAppHub/Passenger IDE/latest/`). On Linux, the default is `~/SimpleAppHub`. Existing setups keep their saved locations. To use the new default for future installs, add its absolute path in **Settings** and keep the old location listed. If your account cannot write to `/Applications`, choose a writable install location in **Settings**.
 
 The version picker defaults to **latest** for the selected channel. Choose it to track new releases, or choose a numbered version to pin it. Both can be installed side by side, even when they currently contain the same version. Existing installs remain pinned.
 

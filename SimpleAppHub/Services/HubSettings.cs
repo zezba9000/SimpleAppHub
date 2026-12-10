@@ -20,6 +20,8 @@ internal sealed record HubSettings(string[] Catalogs, string[] Roots, string Act
         string root;
         if (OperatingSystem.IsLinux())
             root = Path.GetFullPath("SimpleAppHub", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        else if (OperatingSystem.IsMacOS())
+            root = "/Applications/SimpleAppHub";
         else if (OperatingSystem.IsWindows())
             root = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "SimpleAppHub");
         else

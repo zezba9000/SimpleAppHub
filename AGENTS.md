@@ -58,7 +58,7 @@ Package scripts run as the current user, in the installed version directory. Use
 - The installer owns eligible per-user Windows Start Menu or Linux XDG applications entries per install root and slot (pinned version or tracked channel). Refresh that slot on repair/update; on uninstall remove only its owned entry, even with its source disabled or removed. **Installed → Launch** does not depend on a menu entry.
 
 ### Install Locations
-- Default root: `C:\SimpleAppHub` (or equivalent drive letter).
+- Default app install root on a new setup: `~/SimpleAppHub` on Linux, `C:\SimpleAppHub` (system drive) on Windows. Keep saved install locations on upgrade.
 - Pinned apps use `<Root>\<AppName>\<Version>\`; tracked apps use `latest` (Release) or `latest-<channel>` instead of the version folder. The install marker records the actual version.
 - Settings allow adding/removing alternative install locations.
 - An install request carries its own root. Persisting a root preference per app is a later milestone.

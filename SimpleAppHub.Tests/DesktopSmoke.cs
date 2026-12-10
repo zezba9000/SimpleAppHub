@@ -74,12 +74,18 @@ internal static class DesktopSmoke
                 var versions = Control<ComboBox>("Versions");
                 versions.SelectedItem = versions.Items.Cast<AppVersion>().Single(v => v.Version == "1.0");
             }
-            void Click(string name)
+            Button RowButton(InstalledApp app, string action)
             {
-                var button = Control<Button>(name);
-                if (!button.IsEffectivelyEnabled) throw new Exception($"{name} is disabled: {Control<TextBlock>("Status").Text}");
+                window.UpdateLayout();
+                return Control<ListBox>("Library").GetVisualDescendants().OfType<Button>()
+                    .Single(b => Equals(b.DataContext, app) && Equals(b.Content, action));
+            }
+            void ClickButton(Button button)
+            {
+                if (!button.IsEffectivelyEnabled) throw new Exception($"{button.Content} is disabled: {Control<TextBlock>("Status").Text}");
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
+            void Click(string name) => ClickButton(Control<Button>(name));
             async Task Ready()
             {
                 while (!Control<TabControl>("Pages").IsEnabled && window.OwnedWindows.Count == 0)
@@ -278,7 +284,7 @@ internal static class DesktopSmoke
                 if (window.OwnedWindows.Count > 0) Answer("Continue");
                 await Ready();
                 Control<TabControl>("Pages").SelectedIndex = 1;
-                Click("Uninstall");
+                ClickButton(RowButton((InstalledApp)Control<ListBox>("Library").Items[0]!, "Uninstall"));
                 Answer("Uninstall");
                 await Ready();
                 Check(Control<ListBox>("Library").ItemCount == 0 && !Directory.Exists(Path.Combine(root, "Welcome Guide", "1.0")),
@@ -311,10 +317,11 @@ internal static class DesktopSmoke
                 Check(noLaunch.MenuWarning is { Length: > 0 } warning && warning.Contains("launch", StringComparison.OrdinalIgnoreCase) &&
                     warningStatus.Contains(warning), "Status did not explain the missing launch information");
                 Control<TabControl>("Pages").SelectedIndex = 1;
-                var launchNotice = Control<TextBlock>("InstalledMenuWarning");
-                Check(!Control<Button>("Launch").IsEnabled && launchNotice.IsEffectivelyVisible && launchNotice.Text == noLaunch.MenuWarning,
+                var library = Control<ListBox>("Library");
+                Check(!RowButton(noLaunch, "Launch").IsEnabled && library.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(t => Equals(t.DataContext, noLaunch) && t.IsEffectivelyVisible && t.Text == noLaunch.MenuWarning),
                     "Installed did not explain why Launch is unavailable for a package with no declared target");
-                Click("Uninstall");
+                ClickButton(RowButton(noLaunch, "Uninstall"));
                 Answer("Uninstall");
                 await Ready();
                 Check(!File.Exists(notes), "Could not remove the files-only package from Installed");
@@ -330,13 +337,23 @@ internal static class DesktopSmoke
                 if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
                     Check(MenuFiles() is [var entry] && Path.GetExtension(entry) == (OperatingSystem.IsWindows() ? ".lnk" : ".desktop"),
                         "A known catalog launcher did not create its application menu entry");
+                Control<ComboBox>("Versions").SelectedIndex = 0;
+                Click("Install");
+                if (window.OwnedWindows.Count > 0) Answer("Continue");
+                await Ready();
                 Control<TabControl>("Pages").SelectedIndex = 1;
-                Check(!launchNotice.IsVisible, "Installed kept the previous package's warning for a valid catalog launcher");
-                Click("Launch");
+                var tracked = library.Items.Cast<InstalledApp>().Single(i => i.IsLatest);
+                library.SelectedItem = tracked;
+                ClickButton(RowButton(installed, "Launch"));
                 await Ready();
                 Check(Control<TextBlock>("Status").Text == $"Opened {installed.Name} {installed.Version}.", "Installed → Launch failed");
                 string launchMark = Path.Combine(root, installed.Name, installed.FolderName, "launched-second");
                 while (!Directory.Exists(launchMark)) await Task.Delay(10, timeout.Token);
+                Check(!Directory.Exists(Path.Combine(root, tracked.Name, tracked.FolderName, "launched-second")),
+                    "Launch used the selected latest slot instead of the clicked pinned row");
+                ClickButton(RowButton(tracked, "Uninstall"));
+                Answer("Uninstall");
+                await Ready();
                 Control<TabControl>("Pages").SelectedIndex = 0;
                 apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == first);
                 SelectPinned();

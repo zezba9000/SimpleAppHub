@@ -69,14 +69,11 @@ public partial class MainWindow : Window
         Channels.SelectionChanged += async (_, _) => await LoadVersionsAsync();
         Versions.SelectionChanged += (_, _) => SelectPackages();
         Packages.SelectionChanged += (_, _) => RefreshActions();
-        Library.SelectionChanged += (_, _) => RefreshActions();
         Install.Click += async (_, _) => await ManageAsync(Operation.Install);
         Repair.Click += async (_, _) => await ManageAsync(Operation.Repair);
         Update.Click += async (_, _) => await ManageAsync(Operation.Update);
         UpdateAllApps.Click += async (_, _) => await RunAsync(() => UpdateTrackedAsync());
-        Uninstall.Click += async (_, _) => await UninstallAsync(Library.SelectedItem as InstalledApp);
         CatalogUninstall.Click += async (_, _) => await UninstallAsync(CatalogUninstallTarget());
-        Launch.Click += async (_, _) => await RunAsync(LaunchAsync);
         CatalogList.SelectionChanged += (_, _) =>
         {
             CatalogAddress.Text = CatalogList.SelectedItem is CatalogFeed { IsSample: false } feed ? feed.AddressText : "";
@@ -407,11 +404,6 @@ public partial class MainWindow : Window
         var newest = _availableVersions.FirstOrDefault();
         Update.IsEnabled = LatestSelected ? slot != null : entry != null && newest != null && InstallsFor(entry).Any(i => !i.IsLatest)
             && !Occupied(newest.Version);
-        var libraryApp = Library.SelectedItem as InstalledApp;
-        Uninstall.IsEnabled = libraryApp != null;
-        Launch.IsEnabled = libraryApp != null && File.Exists(libraryApp.LaunchFile);
-        InstalledMenuWarning.Text = libraryApp?.MenuWarning;
-        InstalledMenuWarning.IsVisible = libraryApp?.MenuWarning != null;
         RemoveRoot.IsEnabled = _settings.Roots.Length > 1;
         AddCatalog.IsEnabled = !string.IsNullOrWhiteSpace(CatalogAddress.Text);
         EditCatalog.IsEnabled = AddCatalog.IsEnabled && CatalogList.SelectedItem is CatalogFeed { IsSample: false } selected
@@ -531,16 +523,17 @@ public partial class MainWindow : Window
         });
     }
 
-    private Task LaunchAsync()
+    private async void LaunchInstalled_Click(object? sender, RoutedEventArgs e)
     {
-        if (Library.SelectedItem is InstalledApp app)
+        if (sender is not Button { DataContext: InstalledApp app }) return;
+        await RunAsync(() =>
         {
             string directory = Path.Combine(app.Root, app.Name, app.FolderName);
-            if (!File.Exists(app.LaunchFile)) throw new FileNotFoundException("Launch file missing. Repair this version from the Catalog tab.");
+            if (!app.CanLaunch) throw new FileNotFoundException("Launch file missing. Repair this version from the Catalog tab.");
             Process.Start(new ProcessStartInfo(app.LaunchFile) { WorkingDirectory = directory, UseShellExecute = true })?.Dispose();
             Status.Text = $"Opened {app.Name} {app.Version}.";
-        }
-        return Task.CompletedTask;
+            return Task.CompletedTask;
+        });
     }
 
     private Task<bool> ConfirmAsync(string title, string message, string action)

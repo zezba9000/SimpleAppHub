@@ -48,7 +48,7 @@ Keep enclosing folders in the archive's `PortableLaunchPath`. On install, repair
 
 For a Linux AppImage, use `PortableArchiveFormat.AppImage` and set `PortableLaunchPath` to the `.AppImage` filename (no directories). Return the upstream file itself from `OpenPackageAsync`; the host saves it as an executable without extracting it or running hooks. The [Krita source](SimpleAppHub.Plugin.Krita/) uses this format on Linux and a portable ZIP on Windows.
 
-The host writes `.simpleapphub-install.json` in each installed version's directory with the concrete `AppVersion.Version`, app and source identity, and relative launch path if one is known. For a `latest` install it also records the tracked channel and package key so future updates can replace that copy in its stable folder. **Installed** reads this record directly, even offline or after the plugin is removed. Do not query the installed executable for its version or supply this host-owned file in an archive.
+The host writes `.simpleapphub-install.json` in each installed version's directory with the concrete `AppVersion.Version`, app and source identity, and relative launch path if one is known. For a `latest` install it also records the tracked channel and package key so future updates can replace that copy in its stable folder. **Installed** reads this record directly, even offline or after the plugin is removed. The row’s **Launch** button uses `InstalledApp.CanLaunch`, which checks whether that copy’s recorded launcher exists on disk. Do not query the installed executable for its version or supply this host-owned file in an archive.
 
 ## Optional applications menu entry
 

@@ -18,6 +18,12 @@ internal static class CatalogSettingsTests
             string[] roots = [Path.Combine(directory, "first"), Path.Combine(directory, "second")];
 
             var fresh = HubSettings.Load(file);
+            if (OperatingSystem.IsLinux())
+            {
+                string homeRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "SimpleAppHub");
+                Check(Path.IsPathFullyQualified(homeRoot) && fresh.ActiveRoot == homeRoot &&
+                    HubSettings.Load(file).Roots.SequenceEqual([homeRoot]), "New Linux installs must default to ~/SimpleAppHub.");
+            }
             Check(fresh.DefaultCatalogSeeded && fresh.Catalogs.SequenceEqual([remote]), "First run did not seed the remote.");
             Check(File.Exists(file) && HubSettings.Load(file).Catalogs.SequenceEqual([remote]), "Seed was not persisted.");
 

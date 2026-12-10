@@ -6,7 +6,7 @@ SimpleAppHub is an Avalonia desktop app for browsing catalogs and installing, la
 
 1. Install the .NET 10 SDK and check out [SimpleUpdate](https://github.com/zezba9000/SimpleUpdate) beside this repository (`../SimpleUpdate`). Run `dotnet run --project SimpleAppHub` from the hub repository root. To run without that checkout, add `-p:EnableBuiltInUpdates=false`.
 2. Select **SimpleAppHub.TestApp** in **Catalog**, choose the matching package, and click **Install version**. You can choose a writable install location in **Settings** first.
-3. Open **Installed → Launch**. The test app should display “SimpleAppHub Test App.” Use **Uninstall version** to remove it.
+3. Open **Installed** and click **Launch** on the test app’s row. It should display “SimpleAppHub Test App.” Use **Uninstall** on that row to remove that copy.
 
 The [default catalog](https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json) lists [TestApp](https://github.com/zezba9000/SimpleAppHub.TestApp/releases) and [Passenger IDE](https://github.com/Zaneris/passenger/releases). Passenger uses its upstream portable Windows and macOS ZIPs and Linux `.tar.gz` builds, without running a platform installer. You can remove this feed in **Settings → Catalog sources**. Choose **Restore default catalog** there to add it back without typing the URL. Only the bundled offline Welcome Guide catalog is protected.
 
@@ -17,6 +17,8 @@ The hub honors `no-store` and `no-cache`. If a server is temporarily unavailable
 Run `dotnet run --project SimpleAppHub.Tests` for the offline integration suite. To check the actual published TestApp against a temporary install location, run `dotnet run --project SimpleAppHub.Tests -- --verify-published`.
 
 ## Installing and updating apps
+
+On Linux, new setups install apps in `~/SimpleAppHub` (for example, `~/SimpleAppHub/Blender/latest/`). Existing setups keep their saved locations. To use the new location without moving older installs, add its absolute path in **Settings** and keep the old location listed.
 
 The version picker defaults to **latest** for the selected channel. Choose it to track new releases, or choose a numbered version to pin it. Both can be installed side by side, even when they currently contain the same version. Existing installs remain pinned.
 
@@ -68,7 +70,7 @@ See [Writing a SimpleAppHub plugin](PluginDocs.md) for the plugin manifest, opti
 
 The window title shows the running version. Portable builds check [SimpleAppHub releases](https://github.com/zezba9000/SimpleAppHub/releases) at startup without interrupting catalog browsing. Use **Check for updates** at the bottom left to check manually. A newer stable release is installed only after you choose **Install and restart**. This is separate from **Update All Apps**, which updates apps installed as `latest`, not the hub itself.
 
-For in-place updates, extract an entire `SimpleAppHub-<rid>.zip` into a writable directory and launch the executable there. Development builds and plain `dotnet publish` output do not have the ownership manifest required for an in-place update.
+For in-place updates, extract an entire `SimpleAppHub-<rid>.zip` into a writable directory and launch the executable there. On Linux, use a folder in your home directory such as `~/Applications/SimpleAppHub` for the hub itself, separate from the apps it manages. Development builds and plain `dotnet publish` output do not have the ownership manifest required for an in-place update.
 
 ### Publish flag: `EnableBuiltInUpdates`
 

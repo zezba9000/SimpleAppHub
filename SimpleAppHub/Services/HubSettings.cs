@@ -17,9 +17,13 @@ internal sealed record HubSettings(string[] Catalogs, string[] Roots, string Act
 
     public static HubSettings Defaults()
     {
-        string root = OperatingSystem.IsWindows()
-            ? Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "SimpleAppHub")
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SimpleAppHub", "apps");
+        string root;
+        if (OperatingSystem.IsLinux())
+            root = Path.GetFullPath("SimpleAppHub", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        else if (OperatingSystem.IsWindows())
+            root = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "SimpleAppHub");
+        else
+            root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SimpleAppHub", "apps");
         return new([DefaultCatalog.AbsoluteUri], [root], root, true);
     }
 

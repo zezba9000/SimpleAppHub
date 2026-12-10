@@ -52,6 +52,7 @@ public sealed record InstalledApp(string AppId, string Name, string Version, str
     /// <summary>Used to distinguish packages without a unique UpdateKey in a tracked installation.</summary>
     public string? PackageFileName { get; init; }
     public bool UniquePackageKey { get; init; }
+    public bool CanLaunch => File.Exists(LaunchFile);
     public bool IsLatest => TrackedChannel.HasValue;
     public string FolderName => TrackedChannel is { } channel ? LatestFolder(channel) : Version;
 

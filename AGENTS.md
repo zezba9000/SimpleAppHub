@@ -45,6 +45,7 @@ Package scripts run as the current user, in the installed version directory. Use
 ### Plugin System
 - Plugins implement `IPlugin` (and typically `IAppSourcePlugin`).
 - **Plugins** installs and removes local managed plugin ZIPs; optional `IPluginSettings` pages have per-plugin persistence. Keep [PluginDocs.md](PluginDocs.md) and its buildable example up to date with contract changes.
+- Built-in plugins remain listed and can only be disabled or re-enabled. Preserve configured feeds and installed apps when a source is disabled.
 - Keep ordinary catalog ZIP metadata and script behavior intact. Source plugins may instead specify a relative launch path for unmodified portable archives: these must not run hooks.
 
 ### App Management

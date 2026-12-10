@@ -152,16 +152,20 @@ internal static class DesktopSmoke
                 Check(notice.IsEffectivelyVisible && notice.Text!.Contains(newer) && notice.Text.Contains("store") &&
                     !hubUpdates.IsVisible && window.OwnedWindows.Count == 0, "New release should only show a store update notice");
 #endif
-                // Removing the bundled source leaves the JSON catalogs alone; that preference survives restart.
+                // Disabling a bundled source leaves the JSON catalogs alone; that preference survives restart.
                 Control<TabControl>("Pages").SelectedIndex = 3;
                 Check(Control<ListBox>("Apps").Items.Cast<CatalogApp>().Any(e => e.Feed.Key == "plugin:blender")
                     && Control<StackPanel>("PluginSettingsPage").IsEffectivelyVisible && !Control<Button>("SavePluginSettings").IsVisible,
                     "Bundled Blender source or its empty settings page is missing");
-                Click("RemovePlugin");
-                Answer("Remove");
+                Check(!Control<Button>("RemovePlugin").IsVisible && Equals(Control<Button>("ToggleBuiltIn").Content, "Disable plugin"),
+                    "A bundled plugin should only offer Disable");
+                Control<Button>("RemovePlugin").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(!window.OwnedWindows.Any() && HubSettings.Load(settings).BlenderEnabled, "Bundled removal handler was not guarded");
+                Click("ToggleBuiltIn");
                 await Ready();
-                Check(Control<Button>("RestoreBlender").IsVisible && !HubSettings.Load(settings).BlenderEnabled,
-                    "Removing the Blender plugin did not expose reinstallation");
+                Check(Equals(Control<Button>("ToggleBuiltIn").Content, "Enable plugin") && !HubSettings.Load(settings).BlenderEnabled &&
+                    Control<ListBox>("Apps").Items.Cast<CatalogApp>().All(e => e.Feed.Key != "plugin:blender"),
+                    "Disabling Blender did not hide its catalog and offer Enable");
                 Control<TabControl>("Pages").SelectedIndex = 0;
                 var catalogs = Control<ListBox>("CatalogList");
                 Check(catalogs.ItemCount == 3 && !Control<Button>("RemoveCatalog").IsEnabled, "Sample or migrated catalogs missing");
@@ -337,11 +341,12 @@ internal static class DesktopSmoke
                 Check(remote.Apps.Count == 1 && Control<TextBlock>("CatalogStatus").Text?.Contains("cache", StringComparison.OrdinalIgnoreCase) == true,
                     "The app did not identify the cached results when the server was unavailable");
                 Control<TabControl>("Pages").SelectedIndex = 3;
-                Check(Control<Button>("RestoreBlender").IsEffectivelyVisible, "Removed Blender plugin was restored on restart");
-                Click("RestoreBlender");
+                Check(Equals(Control<Button>("ToggleBuiltIn").Content, "Enable plugin") && !Control<Button>("RemovePlugin").IsVisible,
+                    "Disabled Blender did not stay listed and disabled after restart");
+                Click("ToggleBuiltIn");
                 await Ready();
                 Check(Control<ListBox>("Apps").Items.Cast<CatalogApp>().Any(e => e.Feed.Key == "plugin:blender")
-                    && HubSettings.Load(settings).BlenderEnabled, "Reinstalling Blender did not restore its catalog");
+                    && HubSettings.Load(settings).BlenderEnabled, "Enabling Blender did not restore its catalog");
                 return true;
             }
             finally

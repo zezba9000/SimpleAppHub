@@ -37,6 +37,7 @@ Bundle private managed dependency DLLs next to your entry DLL. Each plugin has i
 
 - `GetCatalogAsync` returns `AppInfo` records. Keep it fast; defer expensive release discovery until selection. An app ID must remain stable within the source.
 - `GetVersionsAsync(app, token)` returns `AppVersion` entries **newest first**. Each has a channel and a set of `AppPackage`s. Offer only the current OS family. Keep available architectures visible and set `PlatformWarning` for mismatches so the user can decide.
+- The desktop calls `GetVersionsAsync(app, channel, token)` when the selected app or channel changes. Its default implementation filters the existing all-channel method, so older plugins do not need to change. Override it to fetch separate feeds on demand. Give beta builds distinct, path-safe version strings: the version also identifies the install directory.
 - `OpenPackageAsync(package, token)` returns the selected package's readable stream. The hub owns and disposes that stream. Stream large downloads; do not install files yourself.
 - Override `RefreshCatalogAsync` if **Plugins → Reload source** needs to bypass a cache (the default calls `GetCatalogAsync`). If a successful catalog read served stale data, explain it in `LastCacheWarning`. Respect cancellation and propagate failures so the hub can report them.
 

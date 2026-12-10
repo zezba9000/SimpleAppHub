@@ -117,7 +117,9 @@
             <TabItem Header="Settings">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="0,12,0,0" Spacing="12">
-                        <Border Classes="section">
+                        <TextBlock x:Name="CatalogsDisabledNotice" IsVisible="False" Classes="secondary"
+                                   Text="Code Repos is disabled. Your JSON catalog addresses are saved. Enable it in Plugins to use them again." />
+                        <Border x:Name="CatalogControls" Classes="section">
                             <StackPanel Spacing="10">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                     <TextBlock Text="Catalog sources" Classes="heading" />
@@ -169,8 +171,8 @@
                             <TextBlock Classes="heading" Text="Plugins" />
                             <ListBox Grid.Row="1" x:Name="PluginList" Classes="sectionList" />
                             <WrapPanel Grid.Row="2">
-                                <Button x:Name="RestoreBlender" Content="Install Blender plugin" Margin="0,0,8,4" />
-                                <Button x:Name="RemovePlugin" Content="Remove plugin" Margin="0,0,8,4" />
+                                <Button x:Name="ToggleBuiltIn" IsVisible="False" Margin="0,0,8,4" />
+                                <Button x:Name="RemovePlugin" Content="Remove plugin" IsVisible="False" Margin="0,0,8,4" />
                                 <Button x:Name="ReloadPlugin" Content="Reload source" />
                             </WrapPanel>
                         </Grid>

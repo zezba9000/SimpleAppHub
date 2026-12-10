@@ -20,8 +20,9 @@ public partial class MainWindow : Window
     private HubSettings _settings = HubSettings.Defaults();
     private readonly List<CatalogFeed> _feeds = [];
     private IEnumerable<CatalogFeed> AllFeeds => _feeds.Concat(_pluginFeeds.Values);
-    private IReadOnlyList<AppVersion> _versions = [];
-    private CatalogApp? _loadingVersions;
+    private CancellationTokenSource? _versionRequest;
+    private string? _versionError;
+    private readonly Dictionary<CatalogFeed, CancellationTokenSource> _feedLoads = [];
     private IReadOnlyList<InstalledApp> _installed = [];
     private bool _changingLocations;
     private bool _refreshingResults;
@@ -58,7 +59,7 @@ public partial class MainWindow : Window
         Search.TextChanged += (_, _) => FilterApps();
         Categories.SelectionChanged += (_, _) => { if (!_refreshingResults) FilterApps(); };
         Apps.SelectionChanged += async (_, _) => { if (!_refreshingResults) await LoadVersionsAsync(); };
-        Channels.SelectionChanged += (_, _) => FilterVersions();
+        Channels.SelectionChanged += async (_, _) => await LoadVersionsAsync();
         Versions.SelectionChanged += (_, _) => SelectPackages();
         Packages.SelectionChanged += (_, _) => RefreshActions();
         Library.SelectionChanged += (_, _) => RefreshActions();
@@ -110,7 +111,13 @@ public partial class MainWindow : Window
             }
         };
 #endif
-        Closed += (_, _) => { _client.Dispose(); _pluginStore.Dispose(); };
+        Closed += (_, _) =>
+        {
+            _versionRequest?.Cancel();
+            CancelFeedLoads(_feedLoads.Keys);
+            _client.Dispose();
+            _pluginStore.Dispose();
+        };
         RefreshActions();
     }
 
@@ -120,13 +127,11 @@ public partial class MainWindow : Window
         try { _settings = HubSettings.Load(_settingsFile, warning => settingsError = warning); }
         catch (Exception ex) { settingsError = $"Using default settings: {ex.Message}"; }
         ShowLocations();
-        _feeds.Add(CreateFeed(HubSettings.SampleCatalog));
-        _feeds.AddRange(_settings.Catalogs.Select(address => CreateFeed(HubSettings.ParseCatalog(address))));
-        ShowCatalogs(_feeds[0]);
+        ConfigureJsonFeeds();
         await RunAsync(async () =>
         {
             // Select the bundled sample first, regardless of which custom file reads fastest.
-            await LoadConfiguredFeedAsync(_feeds[0]);
+            if (_feeds.Count > 0) await LoadConfiguredFeedAsync(_feeds[0]);
             await Task.WhenAll(_feeds.Skip(1).Where(f => f.Address.IsFile).Select(f => LoadConfiguredFeedAsync(f))
                 .Append(RefreshInstalledAsync()));
             LoadPlugins();
@@ -150,21 +155,45 @@ public partial class MainWindow : Window
 
     private CatalogFeed CreateFeed(Uri address) => new(address, () => new CodeReposSource(_client, address, _catalogCacheDirectory, cookies: _cookies));
 
+    private void ConfigureJsonFeeds()
+    {
+        CancelFeedLoads(_feeds);
+        _feeds.Clear();
+        if (_settings.CodeReposEnabled)
+        {
+            _feeds.Add(CreateFeed(HubSettings.SampleCatalog));
+            _feeds.AddRange(_settings.Catalogs.Select(address => CreateFeed(HubSettings.ParseCatalog(address))));
+        }
+        CatalogControls.IsVisible = _settings.CodeReposEnabled;
+        CatalogsDisabledNotice.IsVisible = !_settings.CodeReposEnabled;
+        ShowCatalogs(_feeds.FirstOrDefault());
+    }
+
+    private void CancelFeedLoads(IEnumerable<CatalogFeed> feeds)
+    {
+        foreach (var feed in feeds.ToArray())
+            if (_feedLoads.TryGetValue(feed, out var request)) request.Cancel();
+    }
+
     private async Task LoadConfiguredFeedAsync(CatalogFeed feed, bool revalidate = false)
     {
-        if (feed.IsLoading) return;
+        if (feed.IsLoading || !AllFeeds.Contains(feed)) return;
+        using var request = new CancellationTokenSource();
+        _feedLoads.Add(feed, request);
         feed.IsLoading = true;
         feed.LoadError = null;
         ShowCatalogStatus();
         try
         {
-            await feed.ReloadAsync(revalidate);
+            await feed.ReloadAsync(revalidate, request.Token);
             if (AllFeeds.Contains(feed)) RefreshCatalogApps();
         }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception ex) { feed.LoadError = $"Could not load {feed.Label}: {ex.Message}"; }
         finally
         {
             feed.IsLoading = false;
+            _feedLoads.Remove(feed);
             ShowCatalogStatus();
         }
     }
@@ -180,6 +209,7 @@ public partial class MainWindow : Window
 
     private async Task SaveAddressAsync(CatalogFeed? original)
     {
+        if (!_settings.CodeReposEnabled) return;
         var address = HubSettings.ParseCatalog(CatalogAddress.Text ?? "");
         var existing = _feeds.FirstOrDefault(f => HubSettings.SameCatalog(f.Address, address));
         if (existing != null)
@@ -207,7 +237,7 @@ public partial class MainWindow : Window
 
     private Task RemoveCatalogAsync()
     {
-        if (CatalogList.SelectedItem is CatalogFeed { IsSample: false } feed)
+        if (_settings.CodeReposEnabled && CatalogList.SelectedItem is CatalogFeed { IsSample: false } feed)
         {
             SaveCatalogs(_feeds.Where(f => f != feed));
             _feeds.Remove(feed);
@@ -221,7 +251,7 @@ public partial class MainWindow : Window
 
     private async Task RestoreDefaultCatalogAsync()
     {
-        if (HasDefaultCatalog) return;
+        if (!_settings.CodeReposEnabled || HasDefaultCatalog) return;
         var feed = CreateFeed(HubSettings.DefaultCatalog);
         // Restoring is a settings change: it should succeed even if GitHub is offline.
         try { SaveCatalogs(_feeds.Append(feed)); }
@@ -239,11 +269,11 @@ public partial class MainWindow : Window
         _settings = next;
     }
 
-    private void ShowCatalogs(CatalogFeed selected)
+    private void ShowCatalogs(CatalogFeed? selected)
     {
         CatalogList.ItemsSource = _feeds.ToArray();
         CatalogList.SelectedItem = selected;
-        RestoreDefaultCatalog.IsVisible = !HasDefaultCatalog;
+        RestoreDefaultCatalog.IsVisible = _settings.CodeReposEnabled && !HasDefaultCatalog;
         RefreshCatalogApps();
         ShowCatalogStatus();
     }
@@ -285,31 +315,35 @@ public partial class MainWindow : Window
 
     private async Task LoadVersionsAsync()
     {
+        _versionRequest?.Cancel();
+        _versionRequest = null;
+        _versionError = null;
         var entry = Apps.SelectedItem as CatalogApp;
-        _loadingVersions = entry;
-        _versions = [];
-        FilterVersions();
-        if (entry == null) return;
+        ShowVersions([]);
+        if (entry == null || Channels.SelectedItem is not ReleaseChannel channel) return;
+        using var request = new CancellationTokenSource();
+        _versionRequest = request;
+        RefreshActions();
         try
         {
-            var versions = await entry.Feed.Source.GetVersionsAsync(entry.App);
-            if (Apps.SelectedItem != entry) return;
-            _versions = versions;
-            FilterVersions();
+            var versions = await entry.Feed.Source.GetVersionsAsync(entry.App, channel, request.Token);
+            if (_versionRequest == request && !request.IsCancellationRequested) ShowVersions(versions);
         }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (Apps.SelectedItem == entry) Status.Text = ex.Message;
+            if (_versionRequest == request && !request.IsCancellationRequested)
+                _versionError = $"Could not load {channel} versions: {ex.Message}";
         }
         finally
         {
-            if (_loadingVersions == entry) { _loadingVersions = null; RefreshActions(); }
+            if (_versionRequest == request) { _versionRequest = null; RefreshActions(); }
         }
     }
 
-    private void FilterVersions()
+    private void ShowVersions(IReadOnlyList<AppVersion> versions)
     {
-        var available = _versions.Where(v => Equals(v.Channel, Channels.SelectedItem) && v.Packages.Count > 0).ToArray();
+        var available = versions.Where(v => Equals(v.Channel, Channels.SelectedItem) && v.Packages.Count > 0).ToArray();
         Versions.ItemsSource = available;
         Versions.SelectedItem = available.FirstOrDefault();
         SelectPackages();
@@ -344,8 +378,8 @@ public partial class MainWindow : Window
             && selected.AddressText != CatalogAddress.Text?.Trim();
         ReloadCatalog.IsEnabled = CatalogList.SelectedItem is CatalogFeed { IsLoading: false };
         RemoveCatalog.IsEnabled = CatalogList.SelectedItem is CatalogFeed { IsSample: false };
-        PackageNote.Text = _loadingVersions != null && _loadingVersions == entry ? "Loading versions…"
-            : package == null ? "No package for this operating system in this channel."
+        PackageNote.Text = _versionRequest != null ? "Loading versions…"
+            : package == null ? _versionError ?? "No package for this operating system in this channel."
             : !exists && Occupied(version) ? "This version folder is already used by another app or catalog."
             : package.PlatformWarning ?? (exists ? "This version is installed at the selected location." : "Ready to install at the selected location.");
     }

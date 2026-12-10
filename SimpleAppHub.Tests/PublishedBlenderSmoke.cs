@@ -7,14 +7,14 @@ namespace SimpleAppHub.Tests;
 internal static class PublishedBlenderSmoke
 {
     // Opt-in: downloads a full upstream release (hundreds of MB) outside the offline suite.
-    internal static async Task RunAsync()
+    internal static async Task RunAsync(ReleaseChannel channel = ReleaseChannel.Release)
     {
         using var client = new HttpClient();
-        var source = new BlenderSource(client);
+        IAppSourcePlugin source = new BlenderSource(client);
         var app = (await source.GetCatalogAsync()).Single();
-        var versions = await source.GetVersionsAsync(app);
+        var versions = await source.GetVersionsAsync(app, channel);
         var version = versions.FirstOrDefault(v => v.Packages.Any(p => p.PlatformWarning == null))
-            ?? throw new InvalidOperationException("Blender has no supported native portable release for this host.");
+            ?? throw new InvalidOperationException($"Blender has no native portable build in the {channel} channel for this host.");
         var package = version.Packages.First(p => p.PlatformWarning == null);
         Console.WriteLine($"Testing Blender {version.Version}: {package.DownloadUri}");
         var root = Directory.CreateTempSubdirectory("Hub-Blender-");

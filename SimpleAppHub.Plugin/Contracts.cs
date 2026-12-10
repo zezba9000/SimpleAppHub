@@ -58,6 +58,9 @@ public interface IAppSourcePlugin : IPlugin
     string? LastCacheWarning => null;
     /// <summary>Returns releases in catalog order, newest first.</summary>
     Task<IReadOnlyList<AppVersion>> GetVersionsAsync(AppInfo app, CancellationToken cancellationToken = default);
+    /// <summary>Sources with separate channel feeds may fetch just the channel requested by the user.</summary>
+    async Task<IReadOnlyList<AppVersion>> GetVersionsAsync(AppInfo app, ReleaseChannel channel, CancellationToken cancellationToken = default) =>
+        (await GetVersionsAsync(app, cancellationToken).ConfigureAwait(false)).Where(v => v.Channel == channel).ToArray();
     /// <summary>The caller owns the returned stream.</summary>
     Task<Stream> OpenPackageAsync(AppPackage package, CancellationToken cancellationToken = default);
 }

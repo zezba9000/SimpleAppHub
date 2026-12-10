@@ -9,17 +9,19 @@ namespace SimpleAppHub;
 
 public partial class MainWindow
 {
-    private sealed class PluginItem(string id, string name, IPlugin? instance, string description)
+    private sealed class PluginItem(string id, string name, IPlugin? instance, string description, bool? builtInEnabled = null)
     {
         public string Id { get; } = id.ToLowerInvariant();
         public string Name { get; } = name;
         public IPlugin? Instance { get; } = instance;
         public string Description { get; } = description;
+        // Null for a user-installed ZIP; built-ins always have a row, even when disabled.
+        public bool? BuiltInEnabled { get; } = builtInEnabled;
         public string? Error { get; set; }
-        public override string ToString() => Error != null ? $"{Name} (needs attention)" : Id switch
+        public override string ToString() => Error != null ? $"{Name} (needs attention)" : BuiltInEnabled switch
         {
-            "coderepos" => $"{Name} (required)",
-            "blender" when Instance == null => $"{Name} (available)",
+            true => $"{Name} (built-in, enabled)",
+            false => $"{Name} (built-in, disabled)",
             _ => Name
         };
     }
@@ -47,12 +49,11 @@ public partial class MainWindow
         });
         InstallPlugin.Click += async (_, _) => await RunAsync(InstallPluginAsync);
         RemovePlugin.Click += async (_, _) => await RunAsync(RemovePluginAsync);
-        RestoreBlender.Click += async (_, _) => await RunAsync(async () =>
+        ToggleBuiltIn.Click += async (_, _) =>
         {
-            SetBlenderEnabled(true);
-            await LoadPluginSourceAsync("blender");
-            Status.Text = "Blender plugin installed.";
-        });
+            try { await ToggleBuiltInAsync(); }
+            catch (Exception ex) { Status.Text = ex.Message; }
+        };
         ReloadPlugin.Click += async (_, _) =>
         {
             if (PluginList.SelectedItem is PluginItem item)
@@ -62,11 +63,14 @@ public partial class MainWindow
     }
 
     private PluginItem BlenderItem() => new("blender", "Blender", _settings.BlenderEnabled ? new BlenderSource(_client) : null,
-        "Provides portable Blender releases from blender.org. Removing this source leaves installed Blender versions in your library.");
+        "Provides portable Blender builds from blender.org. Disabling this source leaves installed versions in your library.", _settings.BlenderEnabled);
+
+    private PluginItem CodeReposItem() => new("coderepos", "Code Repos", null,
+        "Provides the bundled sample and JSON catalogs. Disabling this source keeps your saved catalog addresses and installed apps.", _settings.CodeReposEnabled);
 
     private void LoadPlugins()
     {
-        _plugins.Add(new("coderepos", "Code Repos", null, "Provides the bundled sample and JSON catalogs. Manage catalog addresses in Settings."));
+        AddPlugin(CodeReposItem());
         AddPlugin(BlenderItem());
         try
         {
@@ -87,7 +91,9 @@ public partial class MainWindow
 
     private void AddPlugin(PluginItem item)
     {
-        _plugins.Add(item);
+        int index = _plugins.FindIndex(p => p.Id == item.Id);
+        if (index >= 0) _plugins[index] = item;
+        else _plugins.Add(item);
         try
         {
             if (item.Instance is IPluginSettings provider)
@@ -114,8 +120,9 @@ public partial class MainWindow
         var item = PluginList.SelectedItem as PluginItem;
         PluginHeading.Text = item?.Name ?? "Select a plugin";
         PluginDetails.Text = item?.Error ?? item?.Description;
-        RestoreBlender.IsVisible = item is { Id: "blender", Instance: null };
-        RemovePlugin.IsVisible = item != null && item.Id != "coderepos" && !RestoreBlender.IsVisible;
+        ToggleBuiltIn.IsVisible = item?.BuiltInEnabled != null;
+        ToggleBuiltIn.Content = item?.BuiltInEnabled == true ? "Disable plugin" : "Enable plugin";
+        RemovePlugin.IsVisible = item is { BuiltInEnabled: null };
         ReloadPlugin.IsVisible = item != null && _pluginFeeds.ContainsKey(item.Id);
         PluginSettingsPage.IsVisible = item?.Instance is IPluginSettings;
         PluginFields.Children.Clear();
@@ -190,29 +197,49 @@ public partial class MainWindow
         await LoadPluginSourceAsync(installed.Id);
     }
 
-    private void SetBlenderEnabled(bool enabled)
+    private async Task ToggleBuiltInAsync()
     {
-        var next = _settings with { BlenderEnabled = enabled };
+        if (PluginList.SelectedItem is not PluginItem { BuiltInEnabled: bool current } item) return;
+        bool enabled = !current;
+        var next = item.Id switch
+        {
+            "blender" => _settings with { BlenderEnabled = enabled },
+            "coderepos" => _settings with { CodeReposEnabled = enabled },
+            _ => throw new InvalidOperationException($"Unknown built-in plugin '{item.Id}'.")
+        };
         next.Save(_settingsFile);
         _settings = next;
-        _plugins.RemoveAll(p => p.Id == "blender");
-        _pluginFeeds.Remove("blender");
-        AddPlugin(BlenderItem());
-        ShowPluginList("blender");
+        if (item.Id == "coderepos")
+        {
+            ConfigureJsonFeeds();
+            AddPlugin(CodeReposItem());
+        }
+        else
+        {
+            if (_pluginFeeds.Remove(item.Id, out var old)) CancelFeedLoads([old]);
+            AddPlugin(BlenderItem());
+            RefreshCatalogApps();
+            ShowCatalogStatus();
+        }
+        ShowPluginList(item.Id);
+        Status.Text = $"{item.Name} {(enabled ? "enabled" : "disabled")}.";
+        // A slow remote must not prevent disabling the source again or using Settings.
+        if (enabled)
+        {
+            if (item.Id == "coderepos")
+                await Task.WhenAll(_feeds.ToArray().Select(f => LoadConfiguredFeedAsync(f)));
+            else await LoadPluginSourceAsync(item.Id);
+        }
     }
 
     private async Task RemovePluginAsync()
     {
-        if (PluginList.SelectedItem is not PluginItem item || item.Id == "coderepos" ||
+        if (PluginList.SelectedItem is not PluginItem { BuiltInEnabled: null } item ||
             !await ConfirmAsync("Remove plugin", $"Remove {item.Name}? Its installed apps and saved settings will be kept.", "Remove")) return;
-        if (item.Id == "blender") SetBlenderEnabled(false);
-        else
-        {
-            _pluginStore.Remove(item.Id);
-            _plugins.Remove(item);
-            _pluginFeeds.Remove(item.Id);
-            ShowPluginList(null);
-        }
+        _pluginStore.Remove(item.Id);
+        _plugins.Remove(item);
+        if (_pluginFeeds.Remove(item.Id, out var old)) CancelFeedLoads([old]);
+        ShowPluginList(null);
         RefreshCatalogApps();
         ShowCatalogStatus();
         Status.Text = $"Removed {item.Name}. Installed apps were kept.";

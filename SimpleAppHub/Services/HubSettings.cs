@@ -6,6 +6,7 @@ namespace SimpleAppHub.Services;
 internal sealed record HubSettings(string[] Catalogs, string[] Roots, string ActiveRoot, bool DefaultCatalogSeeded)
 {
     public bool BlenderEnabled { get; init; } = true;
+    public bool CodeReposEnabled { get; init; } = true;
     public Dictionary<string, Dictionary<string, string>> PluginValues { get; init; } = [];
     public static Uri DefaultCatalog { get; } = new("https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json");
     internal static readonly string DefaultFile = Path.Combine(

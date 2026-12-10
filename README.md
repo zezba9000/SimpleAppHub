@@ -18,9 +18,9 @@ Run `dotnet run --project SimpleAppHub.Tests` for the offline integration suite.
 
 ## Blender and plugins
 
-Select **Blender** in **Catalog** to browse stable builds from the six newest series in [Blender's official archive](https://download.blender.org/release/). Choose a version and install it side by side with other versions. Windows uses `.zip` builds; Linux uses `.tar.xz` and needs XZ Utils (`xz`). MSI/MSIX installers and macOS disk images are not offered.
+Select **Blender** in **Catalog**. **Release** lists stable builds from the six newest series in [Blender's release archive](https://download.blender.org/release/). Choose **Beta** for portable builds marked beta in Blender's [daily builds](https://builder.blender.org/download/daily/) and [daily archive](https://builder.blender.org/download/daily/archive/). Betas have distinct build IDs and install alongside stable versions; alpha builds and release candidates are excluded. Windows uses `.zip` builds; Linux uses `.tar.xz` and needs XZ Utils (`xz`). MSI/MSIX installers and macOS disk images are not offered.
 
-Open **Plugins** to install a trusted local plugin ZIP, remove a plugin, reload its source, or edit settings provided by the selected plugin. The Blender source ships enabled and can be removed or restored here. Removing a plugin leaves its installed apps in **Installed**. The required **Code Repos** plugin powers the JSON catalogs; individual catalogs are managed separately in **Settings**.
+In **Plugins**, the built-in **Blender** and **Code Repos** plugins can be disabled or re-enabled, never removed. Disabling Code Repos pauses the bundled sample and your JSON catalogs without deleting any addresses. Both toggles persist across restarts. Plugins installed from trusted local ZIPs still offer **Remove plugin**. In either case, already-installed apps remain available in **Installed**.
 
 See [Writing a SimpleAppHub plugin](PluginDocs.md) for the plugin manifest, optional settings API, and a working third-party example. The desktop host is published without .NET trimming so APIs used only by plugins remain available.
 

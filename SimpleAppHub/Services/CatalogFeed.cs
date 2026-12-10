@@ -37,9 +37,10 @@ internal sealed class CatalogFeed(Uri address, Func<IAppSourcePlugin> createSour
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(address.IsFile && OperatingSystem.IsWindows()
             ? address.LocalPath.ToUpperInvariant() : address.AbsoluteUri)));
 
-    public async Task ReloadAsync(bool revalidate = false)
+    public async Task ReloadAsync(bool revalidate = false, CancellationToken cancellationToken = default)
     {
-        var apps = revalidate ? await Source.RefreshCatalogAsync() : await Source.GetCatalogAsync();
+        var apps = revalidate ? await Source.RefreshCatalogAsync(cancellationToken) : await Source.GetCatalogAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         Apps = apps.Select(app => new CatalogApp(app, this)).ToArray();
         LoadError = Source.LastCacheWarning is { } warning ? $"{Label}: {warning}" : null;
     }

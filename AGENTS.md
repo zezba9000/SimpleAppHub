@@ -30,7 +30,9 @@ The first milestone is a working catalog-to-install flow. To try it without a se
 
 `SimpleAppHub/Sample/catalog.json` is the reference catalog. It contains an `apps` array; each app has an `id`, display metadata, a `repository`, and `versions` in newest-first order. Each version lists its `version`, `channel`, and `packages` (zip URLs or paths relative to the catalog). The build generates the sample zips from `SimpleAppHub/Sample/WelcomeGuide/`.
 
-In **Settings → Catalog sources**, add JSON catalogs by HTTP(S) URL or absolute file path. The Catalog tab searches all sources together; each result names its source. Reload or remove user-added catalogs without affecting installed apps. The bundled sample is always present and cannot be removed.
+The hub starts with two sources: the protected **Bundled sample** and [**SimpleAppHub Catalogs**](https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json), labeled **(default)**. The remote is added once when upgrading older settings, without replacing custom feeds or install locations. If it is slow or offline, the sample, installed apps, and Settings remain usable.
+
+In **Settings → Catalog sources**, add a JSON catalog by HTTP(S) URL or absolute file path. Select a source to reload it, change its address with **Save address**, or remove it. Only the sample is protected. Editing or removing the default persists across restarts and leaves installed apps on disk. The Catalog tab searches all loaded sources together; each result names its source.
 
 For this milestone, catalog authors list assets explicitly. The source plugin handles fetching and compatibility; it does not query host release APIs. The desktop installer owns version directories. The library is discovered from disk, independently of whether a catalog is online.
 

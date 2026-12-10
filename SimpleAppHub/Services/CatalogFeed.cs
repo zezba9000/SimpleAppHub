@@ -15,8 +15,12 @@ internal sealed class CatalogFeed(Uri address, IAppSourcePlugin source)
     public Uri Address { get; } = address;
     public IAppSourcePlugin Source { get; } = source;
     public bool IsSample => HubSettings.SameCatalog(Address, HubSettings.SampleCatalog);
-    public string Label => IsSample ? "Bundled sample" : Address.IsFile ? Address.LocalPath : Address.AbsoluteUri;
+    public string AddressText => Address.IsFile ? Address.LocalPath : Address.AbsoluteUri;
+    public string Label => IsSample ? "Bundled sample" :
+        HubSettings.SameCatalog(Address, HubSettings.DefaultCatalog) ? "SimpleAppHub Catalogs (default)" : AddressText;
     public IReadOnlyList<CatalogApp> Apps { get; private set; } = [];
+    public bool IsLoading { get; set; }
+    public string? LoadError { get; set; }
 
     // Sample installs survive moving the hub. User catalog keys distinguish overlapping
     // app IDs without writing private catalog URLs into shared installation folders.
@@ -26,7 +30,8 @@ internal sealed class CatalogFeed(Uri address, IAppSourcePlugin source)
 
     public async Task ReloadAsync()
     {
-        var apps = await Source.GetCatalogAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var apps = await Source.GetCatalogAsync(timeout.Token);
         Apps = apps.Select(app => new CatalogApp(app, this)).ToArray();
     }
 

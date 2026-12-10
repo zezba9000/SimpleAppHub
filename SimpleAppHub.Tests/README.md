@@ -16,4 +16,10 @@ The runner references the desktop app and uses Avalonia's headless backend for t
 - Preservation of unrelated files, including an unmanaged directory that collides with an install destination.
 - Host-native install and uninstall scripts that write markers only in the temporary fixture.
 - Bundled catalog search and channel filters, both compatibility dialog choices, install/repair/uninstall via the window, rediscovery after reopening, and saved install locations.
-- Single-catalog settings migration, combined results, same-ID source routing, protected sample, duplicate and failed additions, unavailable sources, reload, and removal without uninstalling.
+- First-run remote seeding, upgrades from single- and multi-catalog settings (including empty or duplicate feeds), preservation of install locations and source order, and saved removal across restart.
+- The default remote uses a controlled in-process HTTP handler in the window tests: a pending request, an HTTP failure, a successful response and a late response after removal exercise real UI behavior without contacting GitHub.
+- Combined results, same-ID source routing, protected sample, editing the default address, duplicate and failed additions, unavailable sources, reload, and removal without uninstalling.
+
+## Check the published catalog
+
+`dotnet run --project SimpleAppHub.Tests -- --verify-published` is a separate, online check. It fetches the default catalog without credentials, installs the native TestApp release in a temporary location, verifies discovery and uninstalls it. On Windows it also opens and closes the installed test window. Run it on a listed OS/architecture after publishing a release or changing a download URL.

@@ -2,9 +2,10 @@ using System.Text.Json;
 
 namespace SimpleAppHub.Services;
 
-// Only user-added catalogs are persisted. The bundled catalog is always present.
-internal sealed record HubSettings(string[] Catalogs, string[] Roots, string ActiveRoot)
+// Catalogs is the editable list. Only the bundled sample lives outside settings.
+internal sealed record HubSettings(string[] Catalogs, string[] Roots, string ActiveRoot, bool DefaultCatalogSeeded)
 {
+    public static Uri DefaultCatalog { get; } = new("https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json");
     internal static readonly string DefaultFile = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SimpleAppHub", "settings.json");
 
@@ -15,7 +16,7 @@ internal sealed record HubSettings(string[] Catalogs, string[] Roots, string Act
         string root = OperatingSystem.IsWindows()
             ? Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "SimpleAppHub")
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SimpleAppHub", "apps");
-        return new([], [root], root);
+        return new([DefaultCatalog.AbsoluteUri], [root], root, true);
     }
 
     public static string NormalizeRoot(string path)
@@ -45,9 +46,20 @@ internal sealed record HubSettings(string[] Catalogs, string[] Roots, string Act
         ? PathComparer.Equals(a.LocalPath, b.LocalPath)
         : a.AbsoluteUri == b.AbsoluteUri;
 
-    public static HubSettings Load(string file)
+    public static HubSettings Load(string file, Action<string>? reportSaveError = null)
     {
-        if (!File.Exists(file)) return Defaults();
+        HubSettings PersistSeed(HubSettings seeded)
+        {
+            try { seeded.Save(file); }
+            catch (Exception ex) when (reportSaveError != null && ex is IOException or UnauthorizedAccessException)
+            {
+                // A read-only settings file must not hide custom roots or feeds for this session.
+                reportSaveError($"Could not save catalog defaults: {ex.Message}");
+            }
+            return seeded;
+        }
+
+        if (!File.Exists(file)) return PersistSeed(Defaults());
         using var document = JsonDocument.Parse(File.ReadAllText(file));
         var json = document.RootElement;
         HubSettings? settings = json.Deserialize<HubSettings>();
@@ -64,7 +76,11 @@ internal sealed record HubSettings(string[] Catalogs, string[] Roots, string Act
             var uri = ParseCatalog(address);
             if (!SameCatalog(uri, SampleCatalog) && !catalogs.Any(c => SameCatalog(c, uri))) catalogs.Add(uri);
         }
-        return new(catalogs.Select(c => c.AbsoluteUri).ToArray(), roots, roots.FirstOrDefault(r => PathComparer.Equals(r, active)) ?? roots[0]);
+        if (!settings.DefaultCatalogSeeded && !catalogs.Any(c => SameCatalog(c, DefaultCatalog)))
+            catalogs.Add(DefaultCatalog);
+        var result = new HubSettings(catalogs.Select(c => c.AbsoluteUri).ToArray(), roots,
+            roots.FirstOrDefault(r => PathComparer.Equals(r, active)) ?? roots[0], true);
+        return settings.DefaultCatalogSeeded ? result : PersistSeed(result);
     }
 
     public void Save(string file)

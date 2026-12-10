@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using System.Net;
 using System.Text.Json;
 using SimpleAppHub;
 using SimpleAppHub.Plugin;
@@ -30,7 +31,18 @@ internal static class DesktopSmoke
             string second = WriteCatalog(temp, "second");
             // A real settings file from the single-catalog version.
             File.WriteAllText(settings, JsonSerializer.Serialize(new { Catalog = first, Roots = new[] { root }, ActiveRoot = root }));
-            var window = new MainWindow(settings);
+            int requests = 0;
+            var response = new TaskCompletionSource<HttpStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
+            async Task<HttpResponseMessage> Respond(HttpRequestMessage request, CancellationToken token)
+            {
+                if (request.RequestUri != HubSettings.DefaultCatalog)
+                    throw new InvalidOperationException($"Unexpected request: {request.RequestUri}");
+                Interlocked.Increment(ref requests);
+                return new HttpResponseMessage(await response.Task.WaitAsync(token))
+                    { Content = new StringContent(File.ReadAllText(second)) };
+            }
+            MainWindow NewWindow() => new(settings, new RemoteHandler(Respond));
+            var window = NewWindow();
             T Control<T>(string name) where T : Control => window.FindControl<T>(name) ?? throw new Exception($"Missing {name}.");
             void Click(string name)
             {
@@ -60,6 +72,13 @@ internal static class DesktopSmoke
                 Click("AddCatalog");
                 await Ready();
             }
+            async Task ChangeAddress(string address)
+            {
+                Control<TextBox>("CatalogAddress").Text = address;
+                Dispatcher.UIThread.RunJobs();
+                Click("EditCatalog");
+                await Ready();
+            }
             try
             {
                 window.Show();
@@ -67,10 +86,41 @@ internal static class DesktopSmoke
                 var search = Control<TextBox>("Search");
                 Check(window.Icon != null, "Missing app icon");
                 var catalogs = Control<ListBox>("CatalogList");
-                Check(catalogs.ItemCount == 2 && !Control<Button>("RemoveCatalog").IsEnabled, "Sample or migrated catalog missing");
+                Check(catalogs.ItemCount == 3 && !Control<Button>("RemoveCatalog").IsEnabled, "Sample or migrated catalogs missing");
                 Control<Button>("RemoveCatalog").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check(catalogs.ItemCount == 2, "Built-in catalog removal was not guarded");
+                Check(catalogs.ItemCount == 3, "Built-in catalog removal was not guarded");
                 Check(Control<ListBox>("Apps").SelectedItem is CatalogApp { App.Name: "Welcome Guide" }, "Bundled catalog not selected");
+                Control<TabControl>("Pages").SelectedIndex = 2;
+                var remote = catalogs.Items.Cast<CatalogFeed>().Single(f => f.Address == HubSettings.DefaultCatalog);
+                catalogs.SelectedItem = remote;
+                Check(requests == 1 && remote.IsLoading && remote.Label.Contains("default") &&
+                    Control<TextBox>("CatalogAddress").Text == HubSettings.DefaultCatalog.AbsoluteUri &&
+                    Control<Button>("RemoveCatalog").IsEffectivelyEnabled && Control<ListBox>("Apps").ItemCount == 2,
+                    "A stalled default fetch blocked Settings or local catalogs");
+                response.SetResult(HttpStatusCode.ServiceUnavailable);
+                while (remote.IsLoading) await Task.Delay(10, timeout.Token);
+                Check(Control<TextBlock>("CatalogStatus").Text?.Contains(remote.Label) == true &&
+                    remote.LoadError != null && Control<ListBox>("Apps").ItemCount == 2, "Remote failure hid healthy catalogs or lacked an explanation");
+
+                await ChangeAddress(Path.Combine(temp, "missing-replacement.json"));
+                Check(HubSettings.Load(settings).Catalogs.Contains(remote.Address.AbsoluteUri), "Failed edit removed the default");
+                await ChangeAddress(second);
+                Check(HubSettings.Load(settings).Catalogs.SequenceEqual([new Uri(first).AbsoluteUri, new Uri(second).AbsoluteUri]),
+                    "Default address edit did not preserve the feed list");
+                response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                response.SetResult(HttpStatusCode.OK);
+                await ChangeAddress(remote.Address.AbsoluteUri);
+                remote = (CatalogFeed)catalogs.SelectedItem!;
+                Check(remote.Address == HubSettings.DefaultCatalog && remote.Apps.Single().Feed.Label.Contains("default"),
+                    "Working remote was not restored or identifiable in results");
+                response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                Click("ReloadCatalog");
+                Click("RemoveCatalog");
+                response.SetResult(HttpStatusCode.OK);
+                while (remote.IsLoading) await Task.Delay(10, timeout.Token);
+                Check(catalogs.ItemCount == 2 && Control<ListBox>("Apps").ItemCount == 2 && !Control<TextBlock>("CatalogStatus").IsVisible,
+                    "A late response restored the removed default");
+                Control<TabControl>("Pages").SelectedIndex = 0;
                 search.Text = "does-not-match";
                 Dispatcher.UIThread.RunJobs();
                 Check(Control<ListBox>("Apps").ItemCount == 0, "Empty search result expected");
@@ -93,9 +143,10 @@ internal static class DesktopSmoke
                 Check(Control<ListBox>("Library").ItemCount == 1, "Expected one installed sample");
                 window.Close();
 
-                window = new MainWindow(settings);
+                window = NewWindow();
                 window.Show();
                 await Ready();
+                Check(requests == 3 && Control<ListBox>("CatalogList").ItemCount == 2, "Removed default was fetched or listed after restart");
                 Check(Control<Button>("Repair").IsEnabled, "Version not rediscovered after restart");
                 Click("Repair");
                 if (window.OwnedWindows.Count > 0) Answer("Continue");
@@ -136,7 +187,7 @@ internal static class DesktopSmoke
 
                 File.Move(second, second + ".bak");
                 window.Close();
-                window = new MainWindow(settings);
+                window = NewWindow();
                 window.Show();
                 await Ready();
                 catalogs = Control<ListBox>("CatalogList");
@@ -146,7 +197,7 @@ internal static class DesktopSmoke
                 catalogs.SelectedItem = catalogs.Items.Cast<CatalogFeed>().Single(f => f.Address.LocalPath == second);
                 File.Move(second + ".bak", second);
                 Click("ReloadCatalog");
-                await Ready();
+                while (((CatalogFeed)catalogs.SelectedItem!).IsLoading) await Task.Delay(10, timeout.Token);
                 Check(apps.ItemCount == 3, "Reload did not restore the catalog");
                 apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == second);
                 Check(Control<Button>("Repair").IsEnabled, "Installed version lost its original catalog after restart");
@@ -162,6 +213,11 @@ internal static class DesktopSmoke
                 Directory.Delete(temp, recursive: true);
             }
         }, timeout.Token).GetAwaiter().GetResult();
+    }
+
+    private sealed class RemoteHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => send(request, token);
     }
 
     private static string WriteCatalog(string temp, string label)

@@ -10,6 +10,11 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (args is ["--verify-published"])
+        {
+            try { await PublishedCatalogSmoke.RunAsync(); return 0; }
+            catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
         if (args is ["--verify-discovery", var root, .. var versions])
         {
             try { ExpectVersions(new AppInstaller(), root, versions); return 0; }
@@ -23,6 +28,7 @@ internal static class Program
             ("Invalid install, update and repair roll back; a corrected package succeeds", RollbackAsync),
             ("An unmanaged directory at the install destination is preserved", UnmanagedTargetAsync),
             ("Scripted install and uninstall hooks", ScriptsAsync),
+            ("Default catalog first run, settings upgrades, deduplication and saved preferences", CatalogSettingsTests.RunAsync),
             ("Desktop catalog, compatibility dialog, install, restart, repair, uninstall and settings", DesktopSmoke.RunAsync)
         ];
         var failures = 0;

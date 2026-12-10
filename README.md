@@ -16,6 +16,14 @@ The hub honors `no-store` and `no-cache`. If a server is temporarily unavailable
 
 Run `dotnet run --project SimpleAppHub.Tests` for the offline integration suite. To check the actual published TestApp against a temporary install location, run `dotnet run --project SimpleAppHub.Tests -- --verify-published`.
 
+## Installing and updating apps
+
+The version picker defaults to **latest** for the selected channel. Choose it to track new releases, or choose a numbered version to pin it. Both can be installed side by side, even when they currently contain the same version. Existing installs remain pinned.
+
+The **Installed** tab shows the actual installed version. Click **Update** next to a `latest` install to update just that copy, or **Update All Apps** at the bottom right to check all tracked copies across your configured install locations. Both buttons refresh the original source and keep the selected channel and package target. Pinned versions are left alone. If a source is unavailable or a package fails to install, the previous copy stays in place and the other apps are still checked.
+
+Tracked releases live in `<root>/<app>/latest/`; other channels use `latest-beta/`, `latest-alpha/` or `latest-testing/`. Updating replaces the contents of that folder, so the launch path uses the same install folder after an update.
+
 ## Mapping custom release filenames
 
 Code Repos still recognizes standard ZIP names such as `win11-x64.zip` in a version’s `packages` list. When an upstream project uses different filenames, add `packageTargets` to that version. The first key is the platform (`win`, `mac`, `lin`); the second is the architecture (`x86`, `x64`, `arm`, `arm64`). For example:
@@ -47,7 +55,7 @@ See [Writing a SimpleAppHub plugin](PluginDocs.md) for the plugin manifest, opti
 
 ## Updating SimpleAppHub itself
 
-The window title shows the running version. Portable builds check [SimpleAppHub releases](https://github.com/zezba9000/SimpleAppHub/releases) at startup without interrupting catalog browsing. Use **Check for updates** at the bottom of the window to check manually. A newer stable release is installed only after you choose **Install and restart**. This is separate from **Catalog → Update to latest**, which updates the selected catalog app.
+The window title shows the running version. Portable builds check [SimpleAppHub releases](https://github.com/zezba9000/SimpleAppHub/releases) at startup without interrupting catalog browsing. Use **Check for updates** at the bottom left to check manually. A newer stable release is installed only after you choose **Install and restart**. This is separate from **Update All Apps**, which updates apps installed as `latest`, not the hub itself.
 
 For in-place updates, extract an entire `SimpleAppHub-<rid>.zip` into a writable directory and launch the executable there. Development builds and plain `dotnet publish` output do not have the ownership manifest required for an in-place update.
 

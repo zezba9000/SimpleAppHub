@@ -207,7 +207,10 @@ public sealed partial class KritaSource : IAppSourcePlugin, IPluginSettings
         if (arch is null) return null;
         return new(name, new Uri(root + build.Name + "/" + name),
             arch == _architecture ? null : $"Package targets {arch}; this system is {_architecture}.")
-        { ArchiveFormat = format, PortableLaunchPath = launch };
+        {
+            UpdateKey = $"{_os}-{arch.Value.ToString().ToLowerInvariant()}-{format.ToString().ToLowerInvariant()}",
+            ArchiveFormat = format, PortableLaunchPath = launch
+        };
     }
 
     public Task<Stream> OpenPackageAsync(AppPackage package, CancellationToken cancellationToken = default)

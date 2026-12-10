@@ -29,7 +29,7 @@ internal static class BlenderChannelPageTests
                 await Until(() => server.StableStarted && Get<TabControl>("Pages").IsEnabled);
                 if (server.BetaRequests != 0) throw new Exception("Release selection contacted the beta service");
                 Get<ComboBox>("Channels").SelectedItem = ReleaseChannel.Beta;
-                await Until(() => Get<ComboBox>("Versions").SelectedItem is AppVersion { Channel: ReleaseChannel.Beta });
+                await Until(() => Get<ComboBox>("Versions").SelectedItem is AppVersion { Version: "latest", Channel: ReleaseChannel.Beta });
                 if (!Get<Button>("Install").IsEnabled || server.BetaRequests == 0) throw new Exception("Beta channel did not offer a portable build");
                 Get<ComboBox>("Channels").SelectedItem = ReleaseChannel.Testing;
                 server.ReleaseListing.TrySetResult();
@@ -37,7 +37,10 @@ internal static class BlenderChannelPageTests
                 if (Get<Button>("Install").IsEnabled || Get<ComboBox>("Versions").ItemCount != 0)
                     throw new Exception("A stale version lookup repopulated a different channel");
                 Get<ComboBox>("Channels").SelectedItem = ReleaseChannel.Release;
-                await Until(() => Get<ComboBox>("Versions").SelectedItem is AppVersion { Version: "5.3.0", Channel: ReleaseChannel.Release });
+                var versions = Get<ComboBox>("Versions");
+                await Until(() => versions.SelectedItem is AppVersion { Version: "latest", Channel: ReleaseChannel.Release });
+                if (!versions.Items.Cast<AppVersion>().Select(v => v.Version).SequenceEqual(["latest", "5.3.0"]))
+                    throw new Exception("Release channel should offer Latest followed by its published build");
                 return true;
             }
             finally { server.ReleaseListing.TrySetResult(); window.Close(); temp.Delete(true); }

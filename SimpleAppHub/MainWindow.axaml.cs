@@ -21,6 +21,11 @@ public partial class MainWindow : Window
     private readonly List<CatalogFeed> _feeds = [];
     private IEnumerable<CatalogFeed> AllFeeds => _feeds.Concat(_pluginFeeds.Values);
     private CancellationTokenSource? _versionRequest;
+    private readonly CancellationTokenSource _windowLifetime = new();
+    private AppVersion[] _availableVersions = [];
+    // The alias is a picker entry only. Sources and installation markers always use a concrete release.
+    private bool LatestSelected => Versions.SelectedIndex == 0 && _availableVersions.Length > 0;
+    private AppVersion? SelectedRelease => LatestSelected ? _availableVersions[0] : Versions.SelectedItem as AppVersion;
     private string? _versionError;
     private readonly Dictionary<CatalogFeed, CancellationTokenSource> _feedLoads = [];
     private IReadOnlyList<InstalledApp> _installed = [];
@@ -66,6 +71,7 @@ public partial class MainWindow : Window
         Install.Click += async (_, _) => await ManageAsync(Operation.Install);
         Repair.Click += async (_, _) => await ManageAsync(Operation.Repair);
         Update.Click += async (_, _) => await ManageAsync(Operation.Update);
+        UpdateAllApps.Click += async (_, _) => await RunAsync(() => UpdateTrackedAsync());
         Uninstall.Click += async (_, _) => await RunAsync(UninstallAsync);
         Launch.Click += async (_, _) => await RunAsync(LaunchAsync);
         CatalogList.SelectionChanged += (_, _) =>
@@ -113,6 +119,7 @@ public partial class MainWindow : Window
 #endif
         Closed += (_, _) =>
         {
+            _windowLifetime.Cancel();
             _versionRequest?.Cancel();
             CancelFeedLoads(_feedLoads.Keys);
             _client.Dispose();
@@ -343,34 +350,48 @@ public partial class MainWindow : Window
 
     private void ShowVersions(IReadOnlyList<AppVersion> versions)
     {
-        var available = versions.Where(v => Equals(v.Channel, Channels.SelectedItem) && v.Packages.Count > 0).ToArray();
-        Versions.ItemsSource = available;
-        Versions.SelectedItem = available.FirstOrDefault();
+        _availableVersions = versions.Where(v => Equals(v.Channel, Channels.SelectedItem) && v.Packages.Count > 0).ToArray();
+        AppVersion[] choices = _availableVersions.Length == 0 ? [] : [_availableVersions[0] with { Version = "latest" }, .. _availableVersions];
+        Versions.ItemsSource = choices;
+        Versions.SelectedIndex = _availableVersions.Length == 0 ? -1 : 0;
         SelectPackages();
     }
 
     private void SelectPackages()
     {
-        var packages = (Versions.SelectedItem as AppVersion)?.Packages;
+        var version = SelectedRelease;
+        var packages = version?.Packages;
+        var tracked = LatestSelected && Apps.SelectedItem is CatalogApp entry ? SelectedSlot(entry) : null;
         Packages.ItemsSource = packages;
-        Packages.SelectedItem = packages?.FirstOrDefault(p => p.PlatformWarning is null) ?? packages?.FirstOrDefault();
+        Packages.SelectedItem = (tracked != null && version != null ? LatestPackages.Match(tracked, version) : null)
+            ?? packages?.FirstOrDefault(p => p.PlatformWarning is null) ?? packages?.FirstOrDefault();
         RefreshActions();
     }
+
+    private IEnumerable<InstalledApp> InstallsFor(CatalogApp entry) => _installed.Where(i => i.AppId == entry.App.Id &&
+        (i.CatalogKey == entry.Feed.Key || (!i.IsLatest && i.CatalogKey == null && HubSettings.PathComparer.Equals(i.Name, entry.App.Name))));
+
+    private InstalledApp? SelectedSlot(CatalogApp entry) => InstallsFor(entry).FirstOrDefault(i =>
+        LatestSelected ? i.TrackedChannel == SelectedRelease?.Channel : !i.IsLatest && i.Version == SelectedRelease?.Version);
+
+    private (AppVersion Version, AppPackage Package)? TrackedRepair(InstalledApp slot) =>
+        _availableVersions.FirstOrDefault(v => v.Version == slot.Version && v.Channel == slot.TrackedChannel) is { } version &&
+        LatestPackages.Match(slot, version) is { } package ? (version, package) : null;
 
     private void RefreshActions()
     {
         var entry = Apps.SelectedItem as CatalogApp;
-        var version = Versions.SelectedItem as AppVersion;
+        var version = SelectedRelease;
         var package = Packages.SelectedItem as AppPackage;
-        var installed = _installed.Where(i => entry != null && i.AppId == entry.App.Id && (i.CatalogKey == entry.Feed.Key ||
-            (i.CatalogKey == null && HubSettings.PathComparer.Equals(i.Name, entry.App.Name)))).ToArray();
-        bool Occupied(AppVersion? target) => entry != null && target != null && _installed.Any(i =>
-            HubSettings.PathComparer.Equals(i.Name, entry.App.Name) && HubSettings.PathComparer.Equals(i.Version, target.Version));
-        bool exists = installed.Any(i => i.Version == version?.Version);
-        Install.IsEnabled = package != null && !exists && !Occupied(version);
-        Repair.IsEnabled = package != null && exists;
-        var latest = Versions.ItemsSource?.Cast<AppVersion>().FirstOrDefault();
-        Update.IsEnabled = latest != null && installed.Length > 0 && !installed.Any(i => i.Version == latest.Version) && !Occupied(latest);
+        var slot = entry == null ? null : SelectedSlot(entry);
+        bool Occupied(string? folder) => folder != null && _installed.Any(i =>
+            HubSettings.PathComparer.Equals(i.Name, entry?.App.Name) && HubSettings.PathComparer.Equals(i.FolderName, folder));
+        bool occupied = Occupied(LatestSelected && version != null ? InstalledApp.LatestFolder(version.Channel) : version?.Version);
+        Install.IsEnabled = package != null && slot == null && !occupied;
+        Repair.IsEnabled = slot != null && (slot.IsLatest ? TrackedRepair(slot) != null : package != null);
+        var newest = _availableVersions.FirstOrDefault();
+        Update.IsEnabled = LatestSelected ? slot != null : entry != null && newest != null && InstallsFor(entry).Any(i => !i.IsLatest)
+            && !Occupied(newest.Version);
         Launch.IsEnabled = Uninstall.IsEnabled = Library.SelectedItem is InstalledApp;
         RemoveRoot.IsEnabled = _settings.Roots.Length > 1;
         AddCatalog.IsEnabled = !string.IsNullOrWhiteSpace(CatalogAddress.Text);
@@ -380,8 +401,11 @@ public partial class MainWindow : Window
         RemoveCatalog.IsEnabled = CatalogList.SelectedItem is CatalogFeed { IsSample: false };
         PackageNote.Text = _versionRequest != null ? "Loading versions…"
             : package == null ? _versionError ?? "No package for this operating system in this channel."
-            : !exists && Occupied(version) ? "This version folder is already used by another app or catalog."
-            : package.PlatformWarning ?? (exists ? "This version is installed at the selected location." : "Ready to install at the selected location.");
+            : slot == null && occupied ? "This version folder is already in use."
+            : package.PlatformWarning ?? (LatestSelected
+                ? (slot == null ? $"Install {version?.Version} and track the latest {version?.Channel} release." :
+                                  $"Tracking {version?.Channel}. Installed: {slot.Version}. Latest offered: {version?.Version}.")
+                : slot != null ? "This version is installed at the selected location." : "Ready to install at the selected location.");
     }
 
     private enum Operation { Install, Repair, Update }
@@ -391,10 +415,27 @@ public partial class MainWindow : Window
         if (Apps.SelectedItem is not CatalogApp entry) return;
         var app = entry.App;
         var source = entry.Feed.Source;
-        if (operation == Operation.Update) Versions.SelectedIndex = 0;
-        if (Versions.SelectedItem is not AppVersion version || Packages.SelectedItem is not AppPackage package) return;
+        if (operation == Operation.Update)
+        {
+            if (LatestSelected)
+            {
+                if (SelectedSlot(entry) is { IsLatest: true } tracked) await UpdateTrackedAsync(tracked);
+                return;
+            }
+            Versions.SelectedIndex = 1; // Existing pinned update: install the newest numbered version side by side.
+        }
+        if (SelectedRelease is not AppVersion version || Packages.SelectedItem is not AppPackage package) return;
+        if (operation == Operation.Repair && SelectedSlot(entry) is { } existing)
+        {
+            app = app with { Name = existing.Name };
+            if (existing.IsLatest)
+            {
+                if (TrackedRepair(existing) is not { } target) return;
+                (version, package) = target;
+            }
+        }
+        var request = new InstallRequest(app, version, package, _settings.ActiveRoot) { CatalogKey = entry.Feed.Key, TrackLatest = LatestSelected };
         if (package.PlatformWarning is { } warning && !await ConfirmAsync("Package compatibility", warning, "Continue")) return;
-        var request = new InstallRequest(app, version, package, _settings.ActiveRoot) { CatalogKey = entry.Feed.Key };
         Status.Text = $"Working on {app.Name} {version.Version}…";
         try
         {
@@ -418,18 +459,20 @@ public partial class MainWindow : Window
         _installed = await Task.Run(() => _installer.ListInstalled(_settings.ActiveRoot));
         Library.ItemsSource = _installed;
         Library.SelectedItem = _installed.FirstOrDefault(a => a.AppId == previous?.AppId && a.CatalogKey == previous.CatalogKey
-            && a.Name == previous.Name && a.Version == previous.Version) ?? _installed.FirstOrDefault();
+            && a.Name == previous.Name && a.FolderName == previous.FolderName) ?? _installed.FirstOrDefault();
         InstalledCount.Text = _installed.Count switch
         {
             0 => "No versions installed at this location", 1 => "1 installed version", _ => $"{_installed.Count} installed versions"
         };
-        RefreshActions();
+        if (LatestSelected) SelectPackages();
+        else RefreshActions();
     }
 
     private async Task UninstallAsync()
     {
-        if (Library.SelectedItem is not InstalledApp app ||
-            !await ConfirmAsync("Uninstall version", $"Remove {app.Name} {app.Version} from {app.Root}?", "Uninstall")) return;
+        if (Library.SelectedItem is not InstalledApp app) return;
+        var label = app.IsLatest ? $"{app.FolderName} ({app.Version})" : app.Version;
+        if (!await ConfirmAsync("Uninstall version", $"Remove {app.Name} {label} from {app.Root}?", "Uninstall")) return;
         try { await _installer.UninstallAsync(app); }
         finally { await RefreshInstalledAsync(); }
         Status.Text = $"Removed {app.Name} {app.Version}.";
@@ -439,7 +482,7 @@ public partial class MainWindow : Window
     {
         if (Library.SelectedItem is InstalledApp app)
         {
-            string directory = Path.Combine(app.Root, app.Name, app.Version);
+            string directory = Path.Combine(app.Root, app.Name, app.FolderName);
             if (!File.Exists(app.LaunchFile)) throw new FileNotFoundException("Launch file missing. Repair this version from the Catalog tab.");
             Process.Start(new ProcessStartInfo(app.LaunchFile) { WorkingDirectory = directory, UseShellExecute = true })?.Dispose();
             Status.Text = $"Opened {app.Name} {app.Version}.";

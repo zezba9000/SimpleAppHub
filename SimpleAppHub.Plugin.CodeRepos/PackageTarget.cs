@@ -18,6 +18,11 @@ internal sealed partial record PackageTarget(string OS, Architecture Architectur
     private string? VersionText { get; init; }
     private int[] VersionParts { get; init; } = [];
 
+    // Both catalog syntaxes identify the same target. Keep the OS version's precision
+    // (11 and 11.0 have different matching rules), but not aliases or leading zeroes.
+    internal string UpdateKey(PortableArchiveFormat format) =>
+        $"{OS.ToLowerInvariant()}{string.Join('.', VersionParts)}-{Architecture.ToString().ToLowerInvariant()}-{format.ToString().ToLowerInvariant()}";
+
     [GeneratedRegex(@"\A(?<os>win|windows|linux|macos|mac|osx)(?<version>x|[0-9]+(?:\.[0-9]+){0,3})?-(?<arch>[a-z][a-z0-9]*)\.zip\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AssetName();

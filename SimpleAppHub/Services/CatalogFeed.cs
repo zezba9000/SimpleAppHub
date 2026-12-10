@@ -21,6 +21,7 @@ internal sealed class CatalogFeed(Uri address, Func<IAppSourcePlugin> createSour
     private string? PluginName { get; }
     // Validate the source on load so an unsupported saved address can still be edited or removed.
     private readonly Lazy<IAppSourcePlugin> _source = new(createSource);
+    private readonly SemaphoreSlim _reload = new(1, 1);
     public Uri Address { get; } = address;
     public IAppSourcePlugin Source => _source.Value;
     public bool IsSample => HubSettings.SameCatalog(Address, HubSettings.SampleCatalog);
@@ -39,10 +40,16 @@ internal sealed class CatalogFeed(Uri address, Func<IAppSourcePlugin> createSour
 
     public async Task ReloadAsync(bool revalidate = false, CancellationToken cancellationToken = default)
     {
-        var apps = revalidate ? await Source.RefreshCatalogAsync(cancellationToken) : await Source.GetCatalogAsync(cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
-        Apps = apps.Select(app => new CatalogApp(app, this)).ToArray();
-        LoadError = Source.LastCacheWarning is { } warning ? $"{Label}: {warning}" : null;
+        // An update can be requested while startup is still reading this source. Publish the fresh result last.
+        await _reload.WaitAsync(cancellationToken);
+        try
+        {
+            var apps = revalidate ? await Source.RefreshCatalogAsync(cancellationToken) : await Source.GetCatalogAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            Apps = apps.Select(app => new CatalogApp(app, this)).ToArray();
+            LoadError = Source.LastCacheWarning is { } warning ? $"{Label}: {warning}" : null;
+        }
+        finally { _reload.Release(); }
     }
 
     public override string ToString() => IsSample ? "Bundled sample (built-in)" : Label;

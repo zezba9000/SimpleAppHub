@@ -27,7 +27,7 @@ Run the offline integration checks with `dotnet run --project SimpleAppHub.Tests
 The first milestone is a working catalog-to-install flow. To try it without a server:
 
 1. In **Settings**, add a writable install location (a temporary folder works).
-2. In **Catalog**, select **Welcome Guide** and install the selected version. The version selector starts on the newest entry in the selected channel.
+2. In **Catalog**, select **Welcome Guide** and install the default **latest** option to track the selected channel, or choose a concrete version to pin it.
 3. In **Installed**, launch the guide. Close and reopen the hub: the version should still be listed.
 4. Repair the version from **Catalog**, or uninstall it from **Installed**. Other version folders should remain untouched.
 
@@ -53,11 +53,11 @@ Package scripts run as the current user, in the installed version directory. Use
 - Multiple versions of an app can be installed side-by-side.
 - Release channels: `Release | Beta | Alpha | Testing`.
 - Operations: Install, Uninstall, Update, Repair.
-- Users can install the latest version or a specific version.
+- **Installed → Update** and **Update All Apps** refresh tracked installs from their original source, channel and package target. The bulk action covers all configured roots and leaves pinned installs alone.
 
 ### Install Locations
 - Default root: `C:\SimpleAppHub` (or equivalent drive letter).
-- Apps are stored as: `<Root>\<AppName>\<Version>\`
+- Pinned apps use `<Root>\<AppName>\<Version>\`; tracked apps use `latest` (Release) or `latest-<channel>` instead of the version folder. The install marker records the actual version.
 - Settings allow adding/removing alternative install locations.
 - An install request carries its own root. Persisting a root preference per app is a later milestone.
 

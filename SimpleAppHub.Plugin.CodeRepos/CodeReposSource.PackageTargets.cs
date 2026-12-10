@@ -48,8 +48,14 @@ public partial class CodeReposSource
                     throw Invalid(urlPath, $"duplicate package URL for '{os} {arch}'");
                 // Validate every target before publishing a snapshot, including other OS families.
                 if (os == _host.OS)
-                    packages.Add(new AppPackage(name, uri, new PackageTarget(os, arch).WarningOn(_host))
-                        { PortableLaunchPath = launch, ArchiveFormat = format, TargetLabel = $"{os} {entry.Name.ToLowerInvariant()}" });
+                {
+                    var target = new PackageTarget(os, arch);
+                    packages.Add(new AppPackage(name, uri, target.WarningOn(_host))
+                    {
+                        UpdateKey = target.UpdateKey(format), PortableLaunchPath = launch, ArchiveFormat = format,
+                        TargetLabel = $"{os} {entry.Name.ToLowerInvariant()}"
+                    });
+                }
             }
         }
     }

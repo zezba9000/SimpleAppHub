@@ -34,7 +34,9 @@ internal static class KritaPageTests
             try
             {
                 window.Show();
-                await Until(() => Get<ComboBox>("Versions").SelectedItem is AppVersion { Version: "6.0.5" } && Get<Button>("Install").IsEnabled);
+                var versions = Get<ComboBox>("Versions");
+                await Until(() => versions.SelectedItem is AppVersion { Version: "latest" } && Get<Button>("Install").IsEnabled);
+                versions.SelectedItem = versions.Items.Cast<AppVersion>().Single(v => v.Version == "6.0.5");
                 Click("Install");
                 if (window.OwnedWindows.SingleOrDefault() is { } warning)
                 {
@@ -56,6 +58,9 @@ internal static class KritaPageTests
                     throw new Exception("Disabling Krita lost ownership of the installed version or left its catalog active");
                 SelectPlugin();
                 Click("ToggleBuiltIn");
+                versions = Get<ComboBox>("Versions");
+                await Until(() => versions.Items.Cast<AppVersion>().Any(v => v.Version == "6.0.5"));
+                versions.SelectedItem = versions.Items.Cast<AppVersion>().Single(v => v.Version == "6.0.5");
                 await Until(() => Get<Button>("Repair").IsEnabled);
                 return true;
             }

@@ -42,6 +42,8 @@ internal static class KritaSourceTests
             zip.ArchiveFormat == PortableArchiveFormat.Zip && zip.PortableLaunchPath == "krita-x64-6.0.5/bin/krita.exe" &&
             zip.PlatformWarning?.Contains("X64") == true, "Wrong URL, launch target or architecture for the current portable ZIP.");
         var old = releases[^1].Packages;
+        Check(zip.UpdateKey == "windows-x64-zip" && old.Select(p => p.UpdateKey).SequenceEqual(["windows-x86-zip", zip.UpdateKey]),
+            "Current and historical Windows ZIPs must keep the same keys per published architecture.");
         Check(old.Count == 2 && old[0].PlatformWarning is null && old[0].FileName == "krita-x86-4.4.3.zip" &&
             old[0].PortableLaunchPath == "krita-x86-4.4.3/bin/krita.exe" && old[1].PlatformWarning is not null,
             "Both published architectures of the last Windows 32-bit release should be visible, native first.");
@@ -67,6 +69,7 @@ internal static class KritaSourceTests
         {
             var p = version.Packages.Single();
             var name = $"krita-{version.Version}-x86_64." + (version.Version == "5.1.5" ? "appimage" : "AppImage");
+            Check(p.UpdateKey == "linux-x64-appimage", "AppImage keys must survive version and extension case changes.");
             Check(p.FileName == name && p.PortableLaunchPath == name && p.ArchiveFormat == PortableArchiveFormat.AppImage &&
                 p.DownloadUri.OriginalString.EndsWith("/" + version.Version + "/" + name, StringComparison.Ordinal) &&
                 p.PlatformWarning?.Contains("X64") == true, "Linux must launch the actual upstream filename, including case.");
@@ -82,6 +85,8 @@ internal static class KritaSourceTests
             betas[0].All(v => v.Channel == ReleaseChannel.Beta && v.Packages.Count == 1),
             "Betas should share one fetch, exclude RC/alpha/stable, and compare the beta number numerically.");
         var legacyBeta = (await windows.GetVersionsAsync(app, ReleaseChannel.Beta))[^1].Packages.Single();
+        Check(legacyBeta.UpdateKey == zip.UpdateKey && betas[0].All(v => v.Packages.Single().UpdateKey == "linux-x64-appimage"),
+            "Beta builds, including the unlabelled Windows ZIP, must identify their actual target.");
         Check(legacyBeta.DownloadUri.OriginalString == Beta + "5.2.3-beta1/krita-5.2.3-beta1.zip" &&
             legacyBeta.PortableLaunchPath == "krita-5.2.3-beta1-3e827a72/bin/krita.exe" && legacyBeta.PlatformWarning?.Contains("X64") == true,
             "The unlabelled beta ZIP has a verified x64 launcher under a commit-suffixed directory.");

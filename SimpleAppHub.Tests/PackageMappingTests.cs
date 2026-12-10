@@ -18,6 +18,7 @@ internal static class PackageMappingTests
     {
         using var fixture = new HubFixture();
         await HostFamiliesAsync();
+        await UpdateKeysAsync();
         await InvalidMappingsAsync(fixture.DirectoryPath);
         await CacheReplacementAsync(fixture.DirectoryPath);
         await ZipLifecycleAsync(fixture);
@@ -83,6 +84,36 @@ internal static class PackageMappingTests
                     packages[2].ArchiveFormat == PortableArchiveFormat.Zip && packages[2].PortableLaunchPath == null,
                     "Mapped Linux archive formats or launch paths changed.");
         }
+    }
+
+    private static async Task UpdateKeysAsync()
+    {
+        var catalog = Catalog(
+            Release("3", """
+                "packageTargets":{
+                  "win":{"x64":{"url":"v3/tool-3.zip","launch":"tool-3/app"},"arm64":"v3/tool-3.zip"},
+                  "lin":{"x64":{"url":"tool-3.tar.gz","launch":"app"}},
+                  "mac":{"x64":"mac-3.zip"}}
+                """),
+            Release("2", """ "packageTargets":{"WINDOWS":{"X64":"mirror/tool-2.zip"},"linux":{"x64":"tool-2.zip"},"osx":{"x64":"mac-2.zip"}} """),
+            Release("1", """ "packages":["WINX-X64.ZIP","windows011-x64.zip","win11.0-x64.zip","winX-arm64.zip","linux-x64.zip","macosX-x64.zip"] """));
+        using var client = Client(_ => Json(catalog));
+        async Task<string?[][]> Keys(PackageHost host)
+        {
+            var source = new CodeReposSource(client, Feed, host);
+            var versions = await source.GetVersionsAsync((await source.GetCatalogAsync()).Single());
+            return versions.Select(v => v.Packages.Select(p => p.UpdateKey).ToArray()).ToArray();
+        }
+
+        var win = await Keys(Windows);
+        Check(win[0].SequenceEqual(["windows-x64-zip", "windows-arm64-zip"]) && win[1].Single() == win[0][0] &&
+            win[2].SequenceEqual([win[0][0], "windows11-x64-zip", "windows11.0-x64-zip", win[0][1]]),
+            "Windows keys must track the declared architecture and OS constraint across aliases, renames and catalog syntax.");
+        var linux = await Keys(new("Linux", Architecture.X64, new Version(6, 8)));
+        Check(linux.Select(p => p.Single()).SequenceEqual(["linux-x64-targz", "linux-x64-zip", "linux-x64-zip"]),
+            "Linux keys must distinguish archive formats on the same target.");
+        var mac = await Keys(new("macOS", Architecture.X64, new Version(15, 2)));
+        Check(mac.All(p => p.Single() == "macos-x64-zip"), "mac, macos and osx must keep the same target key.");
     }
 
     private static async Task InvalidMappingsAsync(string directory)

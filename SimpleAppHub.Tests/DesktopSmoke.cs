@@ -68,6 +68,11 @@ internal static class DesktopSmoke
             MainWindow NewWindow() => new(settings, new RemoteHandler(Respond));
             var window = NewWindow();
             T Control<T>(string name) where T : Control => window.FindControl<T>(name) ?? throw new Exception($"Missing {name}.");
+            void SelectPinned()
+            {
+                var versions = Control<ComboBox>("Versions");
+                versions.SelectedItem = versions.Items.Cast<AppVersion>().Single(v => v.Version == "1.0");
+            }
             void Click(string name)
             {
                 var button = Control<Button>(name);
@@ -223,6 +228,7 @@ internal static class DesktopSmoke
                 Control<ComboBox>("Channels").SelectedItem = ReleaseChannel.Testing;
                 Check(!Control<Button>("Install").IsEnabled, "Empty release channel allowed installation");
                 Control<ComboBox>("Channels").SelectedItem = ReleaseChannel.Release;
+                SelectPinned();
                 var packages = Control<ComboBox>("Packages");
                 string os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsLinux() ? "linux" : "macos";
                 Check(packages.ItemCount == 2 && packages.Items.Cast<AppPackage>().All(p => p.FileName.StartsWith(os)), "Foreign OS shown in package picker");
@@ -245,6 +251,7 @@ internal static class DesktopSmoke
                 Check(releaseRequests == 2 && !Control<TextBlock>("HubReleaseNotice").IsVisible, "Offline store check showed a stale alert");
 #endif
                 Check(requests == 3 && Control<ListBox>("CatalogList").ItemCount == 2, "Removed default was fetched or listed after restart");
+                SelectPinned();
                 Check(Control<Button>("Repair").IsEnabled, "Version not rediscovered after restart");
                 Click("Repair");
                 if (window.OwnedWindows.Count > 0) Answer("Continue");
@@ -275,6 +282,7 @@ internal static class DesktopSmoke
                 Check(apps.ItemCount == 3, "Results from all catalogs were not combined");
                 Control<TabControl>("Pages").SelectedIndex = 0;
                 apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == second);
+                SelectPinned();
                 var mapped = (AppPackage)Control<ComboBox>("Packages").SelectedItem!;
                 Check(mapped.FileName == "SharedApp-portable.zip" && mapped.TargetLabel != null && mapped.DisplayName.Contains("x64"),
                     "Package picker lost the mapped target or the upstream filename");
@@ -284,6 +292,7 @@ internal static class DesktopSmoke
                 var installed = Control<ListBox>("Library").Items.Cast<InstalledApp>().Single();
                 Check(File.ReadAllText(installed.LaunchFile) == "second", "Package came from the wrong catalog");
                 apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == first);
+                SelectPinned();
                 Check(!Control<Button>("Install").IsEnabled && !Control<Button>("Repair").IsEnabled, "Duplicate app ID claimed another catalog's install");
 
                 File.Move(second, second + ".bak");
@@ -301,6 +310,7 @@ internal static class DesktopSmoke
                 while (((CatalogFeed)catalogs.SelectedItem!).IsLoading) await Task.Delay(10, timeout.Token);
                 Check(apps.ItemCount == 3, "Reload did not restore the catalog");
                 apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == second);
+                SelectPinned();
                 Check(Control<Button>("Repair").IsEnabled, "Installed version lost its original catalog after restart");
                 Click("RemoveCatalog");
                 await Ready();

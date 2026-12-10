@@ -173,7 +173,8 @@ public partial class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSo
                     throw Invalid(path, $"duplicate package filename '{fileName}'");
                 offers.Add((target.OS, target.Architecture, uri));
                 if (target.OS == _host.OS)
-                    packages.Add(new AppPackage(fileName, uri, target.WarningOn(_host)));
+                    packages.Add(new AppPackage(fileName, uri, target.WarningOn(_host))
+                        { UpdateKey = target.UpdateKey(PortableArchiveFormat.Zip) });
             }
         }
         if (hasTargets)

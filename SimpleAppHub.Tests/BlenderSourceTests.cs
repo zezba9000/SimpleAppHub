@@ -39,6 +39,9 @@ internal static class BlenderSourceTests
             packages[0].PlatformWarning is null && packages[1].FileName.EndsWith("-arm64.zip") &&
             !string.IsNullOrEmpty(packages[1].PlatformWarning), "Offer both Windows ZIPs with the native architecture first.");
         var zip = packages[0];
+        Check(packages.Select(p => p.UpdateKey).SequenceEqual(["windows-x64-zip", "windows-arm64-zip"]) &&
+            releases.Skip(1).All(v => v.Packages.Single().UpdateKey == zip.UpdateKey),
+            "Windows release keys must distinguish architectures and survive versioned filenames.");
         Check(zip.PortableLaunchPath == WindowsStem + "/blender.exe" && zip.ArchiveFormat == PortableArchiveFormat.Zip &&
             zip.DownloadUri == new Uri(Root + "Blender5.3/" + WindowsStem + ".zip"), "Wrong upstream Windows layout.");
 
@@ -70,6 +73,8 @@ internal static class BlenderSourceTests
         server.Offline = false;
         var linuxVersions = await linux.GetVersionsAsync(app, ReleaseChannel.Release);
         var tar = linuxVersions.First().Packages.Single();
+        Check(linuxVersions.All(v => v.Packages.Single().UpdateKey == "linux-x64-tarxz"),
+            "Linux release keys must use the archive architecture even on an ARM64 host.");
         Check(linuxVersions.Select(v => v.Version).SequenceEqual(["5.3.1", "4.5.10", "4.5.9"]) &&
             tar.ArchiveFormat == PortableArchiveFormat.TarXz && tar.FileName == "blender-5.3.1-linux-x64.tar.xz" &&
             tar.PortableLaunchPath == "blender-5.3.1-linux-x64/blender" && !string.IsNullOrEmpty(tar.PlatformWarning),
@@ -97,6 +102,9 @@ internal static class BlenderSourceTests
             "Only explicit vanilla Betas should be offered, with newer builds first and distinct install identities.");
         var arm = betas[0].Packages[0];
         var amd = betas[0].Packages[1];
+        Check(arm.UpdateKey == "windows-arm64-zip" && amd.UpdateKey == "windows-x64-zip" &&
+            betas[1].Packages.Single().UpdateKey == amd.UpdateKey,
+            "Beta keys must normalize upstream architecture aliases and ignore daily build hashes.");
         const string armStem = "blender-" + NewBeta + "-windows.arm64-release";
         Check(betas[0].Packages.Count == 2 && arm.FileName == armStem + ".zip" && arm.DownloadUri.OriginalString == DailyRoot + arm.FileName &&
             arm.ArchiveFormat == PortableArchiveFormat.Zip && arm.PortableLaunchPath == armStem + "/blender.exe" && arm.PlatformWarning is null &&
@@ -108,6 +116,8 @@ internal static class BlenderSourceTests
         var linuxBeta = linuxVersions[0];
         const string linuxStem = "blender-" + NewBeta + "-linux.x86_64-release";
         var tar = linuxBeta.Packages.Single();
+        Check(linuxVersions.All(v => v.Packages.Single().UpdateKey == "linux-x64-tarxz"),
+            "Archived and current Linux Beta filenames must identify the same x64 target.");
         Check(linuxBeta.Version == NewBeta && tar.DownloadUri.OriginalString == DailyRoot + linuxStem + ".tar.xz" &&
             tar.ArchiveFormat == PortableArchiveFormat.TarXz && tar.PortableLaunchPath == linuxStem + "/blender" && tar.PlatformWarning is null,
             "Daily Linux tar.xz uses the full dotted upstream stem and Blender launcher.");

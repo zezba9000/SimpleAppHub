@@ -98,10 +98,16 @@
                         <ListBox Grid.Row="1" x:Name="Library" Classes="sectionList">
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="p:InstalledApp">
-                                    <StackPanel Orientation="Horizontal" Spacing="12">
-                                        <TextBlock Text="{CompiledBinding Name}" FontWeight="SemiBold" />
-                                        <TextBlock Text="{CompiledBinding Version}" />
-                                    </StackPanel>
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                        <WrapPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{CompiledBinding Name}" FontWeight="SemiBold" Margin="0,0,12,0" />
+                                            <TextBlock Text="{CompiledBinding Version}" Margin="0,0,8,0" />
+                                            <TextBlock IsVisible="{CompiledBinding IsLatest}" Classes="secondary"
+                                                       Text="{CompiledBinding TrackedChannel, StringFormat='latest · {0}'}" />
+                                        </WrapPanel>
+                                        <Button Grid.Column="1" Content="Update" IsVisible="{CompiledBinding IsLatest}"
+                                                Click="UpdateInstalled_Click" ToolTip.Tip="Check this installation for a new version." />
+                                    </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
@@ -193,17 +199,20 @@
                 </Grid>
             </TabItem>
         </TabControl>
-        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
-            <StackPanel Spacing="2" VerticalAlignment="Center">
-                <TextBlock x:Name="HubReleaseNotice" IsVisible="False" FontWeight="SemiBold" TextWrapping="Wrap" />
-                <TextBlock x:Name="CatalogStatus" IsVisible="False" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="Status" TextWrapping="Wrap" Opacity="0.85" />
-            </StackPanel>
-            <!-- Do not begin a hub restart during a catalog install, repair or uninstall. -->
-            <Border Grid.Column="1" IsEnabled="{Binding #Pages.IsEnabled}">
+        <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <!-- Do not begin a hub restart during a package operation. -->
+            <Border IsEnabled="{Binding #Pages.IsEnabled}" VerticalAlignment="Bottom">
                 <Button x:Name="HubUpdates" Content="Check for updates" IsVisible="False"
                         ToolTip.Tip="Check for a new version of SimpleAppHub itself." />
             </Border>
+            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock x:Name="HubReleaseNotice" IsVisible="False" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock x:Name="CatalogStatus" IsVisible="False" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="Status" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding Text, RelativeSource={RelativeSource Self}}" Opacity="0.85" />
+            </StackPanel>
+            <Button Grid.Column="2" x:Name="UpdateAllApps" Content="Update All Apps" VerticalAlignment="Bottom"
+                    IsEnabled="{Binding #Pages.IsEnabled}" ToolTip.Tip="Update all latest installations across your install locations. Pinned versions stay unchanged." />
         </Grid>
     </Grid>
 </Window>

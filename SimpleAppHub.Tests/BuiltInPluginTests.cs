@@ -37,6 +37,11 @@ internal static class BuiltInPluginTests
             void Click(string name) => Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             async Task Until(Func<bool> done) { while (!done()) await Task.Delay(10, timeout.Token); }
             IEnumerable<CatalogApp> Apps() => Get<ListBox>("Apps").Items.Cast<CatalogApp>();
+            void SelectSampleVersion()
+            {
+                var versions = Get<ComboBox>("Versions");
+                versions.SelectedItem = versions.Items.Cast<AppVersion>().Single(v => v.Version == "1.0");
+            }
             void SelectCodeRepos()
             {
                 Get<TabControl>("Pages").SelectedIndex = 3;
@@ -49,6 +54,7 @@ internal static class BuiltInPluginTests
             {
                 window.Show();
                 await Until(() => catalogRequests == 2 && Get<Button>("Install").IsEffectivelyEnabled);
+                SelectSampleVersion();
                 Click("Install");
                 if (window.OwnedWindows.SingleOrDefault() is { } warning)
                     warning.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Continue"))
@@ -77,6 +83,7 @@ internal static class BuiltInPluginTests
                 stalled.SetResult();
                 await Until(() => Get<ListBox>("CatalogList").Items.Cast<CatalogFeed>().All(f => !f.IsLoading));
                 Get<ListBox>("Apps").SelectedItem = Apps().Single(e => e.Feed.IsSample);
+                SelectSampleVersion();
                 if (Get<ListBox>("CatalogList").ItemCount != 3 || !HubSettings.Load(settings).CodeReposEnabled ||
                     !Get<Button>("Repair").IsEnabled || !Get<Border>("CatalogControls").IsVisible)
                     throw new Exception("Re-enabling Code Repos did not restore saved catalogs and installation ownership");

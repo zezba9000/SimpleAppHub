@@ -175,9 +175,11 @@ public sealed partial class BlenderSource : IAppSourcePlugin, IPluginSettings
     private AppPackage PortablePackage(string name, Uri uri, string stem, Architecture arch)
     {
         var warning = arch == _architecture ? null : $"Package targets {arch}; this system is {_architecture}.";
+        var format = _os == "windows" ? PortableArchiveFormat.Zip : PortableArchiveFormat.TarXz;
         return new(name, uri, warning)
         {
-            ArchiveFormat = _os == "windows" ? PortableArchiveFormat.Zip : PortableArchiveFormat.TarXz,
+            UpdateKey = $"{_os}-{arch.ToString().ToLowerInvariant()}-{format.ToString().ToLowerInvariant()}",
+            ArchiveFormat = format,
             PortableLaunchPath = stem + (_os == "windows" ? "/blender.exe" : "/blender")
         };
     }

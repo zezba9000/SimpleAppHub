@@ -20,7 +20,7 @@ internal static class CodeReposDiscoveryTests
         {"apps":[
           {"id":"editor","name":"Editor","publisher":"Example","category":"Tools","description":"An editor",
            "repository":"https://github.com/example/editor","packageTargets":{
-             "win":{"x64":{"asset":"Editor-{version}.zip","launch":"bin/editor.exe"},
+             "win":{"x64":{"asset":"Editor-{version}.zip","launch":"bin-{version}/editor-{tag}.exe"},
                     "arm64":{"asset":"Editor-{tag}-arm64.zip","launch":"bin/editor.exe"},
                     "x86":{"asset":"Fixed.zip","launch":"bin/editor.exe"}},
              "linux":{"x64":{"asset":"Editor-linux.tar.gz","launch":"bin/editor"}}}},
@@ -28,7 +28,8 @@ internal static class CodeReposDiscoveryTests
            "repository":"https://gitlab.com/example/group/tool"},
           {"id":"explicit","name":"Explicit","publisher":"Example","category":"Tools","description":"",
            "repository":"https://github.com/example/other","versions":[
-             {"version":"legacy","channel":"Alpha","packages":["old/winX-x64.zip","old/linuxX-arm64.zip"]}]},
+             {"version":"legacy","channel":"Alpha","packages":["old/winX-x64.zip","old/linuxX-arm64.zip"],
+              "packageTargets":{"win":{"arm64":{"url":"old/portable.zip","launch":"bin/{tag}-{version}.exe"}}}}]},
           {"id":"empty","name":"Empty","publisher":"Example","category":"Tools","description":"",
            "repository":"https://github.com/example/empty","versions":[]}
         ]}
@@ -47,7 +48,9 @@ internal static class CodeReposDiscoveryTests
         var legacy = (await source.GetVersionsAsync(apps.Single(a => a.Id == "explicit"))).Single();
         var empty = await source.GetVersionsAsync(apps.Single(a => a.Id == "empty"));
         Check(legacy.Version == "legacy" && legacy.Channel == ReleaseChannel.Alpha &&
-            legacy.Packages.Single().DownloadUri == new Uri(Feed, "old/winX-x64.zip") && empty.Count == 0 && http.OtherRequests == 0,
+            legacy.Packages.Single(p => p.FileName == "winX-x64.zip").DownloadUri == new Uri(Feed, "old/winX-x64.zip") &&
+            legacy.Packages.Single(p => p.FileName == "portable.zip").PortableLaunchPath == "bin/{tag}-{version}.exe" &&
+            empty.Count == 0 && http.OtherRequests == 0,
             "Loading pointers or selecting an explicit app (even versions: []) changed offline behavior.");
 
         var publishedUpdate = false;
@@ -56,8 +59,10 @@ internal static class CodeReposDiscoveryTests
         http.Respond = (uri, _) =>
         {
             if (uri.AbsoluteUri == oldUrl || uri.AbsoluteUri == newUrl)
-                return new(HttpStatusCode.OK) { Content = new ByteArrayContent(HubFixture.Zip(("bin/editor.exe",
-                    uri.AbsoluteUri == oldUrl ? "old download" : "new download"))) };
+            {
+                var file = uri.AbsoluteUri == oldUrl ? ("bin-2.0/editor-v2.0.exe", "old download") : ("bin-2.1/editor-2.1.exe", "new download");
+                return new(HttpStatusCode.OK) { Content = new ByteArrayContent(HubFixture.Zip(file)) };
+            }
             if (uri == new Uri(NextLink))
                 return Page([
                     GhRelease("v1.0", "2024-01-02", [Asset("Editor-1.0.zip.sha256"), Asset("editor-1.0.zip")]),
@@ -66,14 +71,16 @@ internal static class CodeReposDiscoveryTests
             List<object> rows = [
                 GhRelease("v4.0", "2024-01-08", [Asset("Editor-4.0.zip")], draft: true),
                 GhRelease("v3.0", "2024-01-07", [Asset("Editor-3.0.zip")], prerelease: true)];
-            if (publishedUpdate) rows.Add(GhRelease("v2.1", "2024-01-06", [Asset("Editor-2.1.zip", newUrl)]));
+            if (publishedUpdate) rows.Add(GhRelease("2.1", "2024-01-06", [Asset("Editor-2.1.zip", newUrl)]));
             rows.Add(GhRelease("v2.0", "2024-01-05", [Asset("Editor-2.0.zip", oldUrl), Asset("Editor-v2.0-arm64.zip"),
                 Asset("Fixed.zip"), Asset("Editor-linux.tar.gz"), Asset("random.zip")]));
             return Page(rows, "Link", $"<{GitHub}?page=1>; rel=\"first\", <{NextLink}>; rel=\"next\"");
         };
         var versions = await source.GetVersionsAsync(app);
-        Check(!versions.Any(v => v.Version == "4.0") && versions.Single(v => v.Version == "3.0").Channel == ReleaseChannel.Beta,
-            "GitHub draft or prerelease handling was incorrect.");
+        var beta = versions.Single(v => v.Version == "3.0");
+        Check(!versions.Any(v => v.Version == "4.0") && beta.Channel == ReleaseChannel.Beta &&
+            beta.Packages.Single().PortableLaunchPath == "bin-3.0/editor-v3.0.exe",
+            "GitHub draft filtering, prerelease channel or prerelease launch path was incorrect.");
         Check(versions.Single(v => v.Version == "vintage").Packages.Single().FileName == "Editor-vintage.zip",
             "GitHub page two was lost or a nonnumeric tag lost its leading v.");
         Check(versions.Where(v => v.Version == "1.0").All(v => v.Packages.Count == 0),
@@ -84,8 +91,9 @@ internal static class CodeReposDiscoveryTests
         var arm = stable.Packages.Single(p => p.UpdateKey == "windows-arm64-zip");
         Check(stable.Channel == ReleaseChannel.Release && stable.Packages.Count == 3 &&
             native.FileName == "Editor-2.0.zip" && native.DownloadUri == new Uri(oldUrl) &&
-            native.PortableLaunchPath == "bin/editor.exe" && native.PlatformWarning is null &&
+            native.PortableLaunchPath == "bin-2.0/editor-v2.0.exe" && native.PlatformWarning is null &&
             arm.FileName == "Editor-v2.0-arm64.zip" && !string.IsNullOrWhiteSpace(arm.PlatformWarning) &&
+            arm.PortableLaunchPath == "bin/editor.exe" &&
             stable.Packages.Single(p => p.UpdateKey == "windows-x86-zip").FileName == "Fixed.zip",
             "Mapped GitHub offers lost published names, URLs, launch paths, OS filtering or architecture identity.");
 
@@ -98,18 +106,22 @@ internal static class CodeReposDiscoveryTests
         var installer = sandbox.NewInstaller();
         var request = new InstallRequest(app, stable, native, sandbox.Root) { CatalogKey = Feed.AbsoluteUri, TrackLatest = true };
         var installed = await installer.InstallAsync(request, source);
-        Check(File.ReadAllText(installed.LaunchFile) == "old download", "Install did not open the published download URL.");
+        var slot = Path.Combine(sandbox.Root, app.Name, "latest");
+        Check(installed.LaunchFile == Path.Combine(slot, "editor-v2.0.exe") && File.ReadAllText(installed.LaunchFile) == "old download",
+            "Install did not resolve the versioned launcher inside the archive wrapper.");
 
         publishedUpdate = true; // The catalog response remains byte-for-byte identical.
         var refreshed = (await source.RefreshCatalogAsync()).Single(a => a.Id == app.Id);
         var latest = LatestPackages.Newest(installed, await source.GetVersionsAsync(refreshed)) ??
             throw new InvalidOperationException("The tracked slot did not discover the newly published release.");
         Check(latest.Version.Version == "2.1" && latest.Package.DownloadUri == new Uri(newUrl) &&
-            latest.Package.UpdateKey == native.UpdateKey && latest.Package.FileName == "Editor-2.1.zip",
+            latest.Package.UpdateKey == native.UpdateKey && latest.Package.FileName == "Editor-2.1.zip" &&
+            latest.Package.PortableLaunchPath == "bin-2.1/editor-2.1.exe",
             "Refresh did not resolve the renamed asset for the tracked target.");
         await installer.UpdateAsync(request with { App = refreshed, Version = latest.Version, Package = latest.Package }, source);
         var updated = sandbox.NewInstaller().ListInstalled(sandbox.Root).Single();
-        Check(updated.Version == "2.1" && updated.LaunchFile == installed.LaunchFile && File.ReadAllText(updated.LaunchFile) == "new download",
+        Check(updated.Version == "2.1" && updated.LaunchFile == Path.Combine(slot, "editor-2.1.exe") &&
+            !File.Exists(installed.LaunchFile) && File.ReadAllText(updated.LaunchFile) == "new download",
             "Refreshing an unchanged pointer catalog did not update the existing tracked installation.");
     }
 
@@ -223,13 +235,120 @@ internal static class CodeReposDiscoveryTests
             """{"repository":"https://example.invalid/owner/editor"}""",
             """{"repository":"https://github.com/owner/editor","packageTargets":{"win":{"x64":{"url":"fixed.zip"}}}}""",
             """{"repository":"https://gitlab.com/group/editor","packageTargets":{"lin":{"arm":{"asset":"{unknown}.tar.gz"}}}}""",
-            """{"repository":"https://github.com/owner/editor","packageTargets":{"win":{"x64":{"asset":"app.zip","launch":"../app.exe"}}}}"""
+            """{"repository":"https://github.com/owner/editor","packageTargetFallbacks":{}}""",
+            """{"repository":"https://github.com/owner/editor","packageTargetFallbacks":[{"mac":{"x64":{"asset":"bad.exe"}}}]}""",
+            """{"repository":"https://github.com/owner/editor","packageTargets":{"win":{"x64":{"asset":"app.zip","launch":"../{tag}/app.exe"}}}}""",
+            """{"repository":"https://github.com/owner/editor","packageTargets":{"win":{"x64":{"asset":"app.zip","launch":"bin/{unknown}.exe"}}}}""",
+            """{"repository":"https://github.com/owner/editor","packageTargets":{"win":{"x64":{"asset":"app.zip","launch":"bin/{{version}.exe"}}}}"""
         })
         {
             http.CatalogJson = "{\"apps\":[" + entry + "]}";
             await Throws<InvalidDataException>(() => source.RefreshCatalogAsync());
         }
         Check(http.OtherRequests == 3, "An invalid pointer made a repository request.");
+
+        http.CatalogJson = """
+            {"apps":[{"repository":"https://github.com/example/editor","packageTargets":{
+              "win":{"x64":{"asset":"winX-x64.zip","launch":"COM{version}/editor-{tag}.exe"}}}}]}
+            """;
+        app = (await source.RefreshCatalogAsync()).Single();
+        http.Respond = (_, _) => Page([
+            GhRelease("v1", "2024-01-03", [Asset("winX-x64.zip"), Asset("winX-arm64.zip")]),
+            GhRelease("v10", "2024-01-02", [Asset("winX-x64.zip")]),
+            GhRelease("v2{version}", "2024-01-01", [Asset("winX-x64.zip")])]);
+        var offers = await source.GetVersionsAsync(app);
+        Check(offers.Single(v => v.Version == "1").Packages.Single().FileName == "winX-arm64.zip" &&
+            offers.Single(v => v.Version == "10").Packages.Single().PortableLaunchPath == "COM10/editor-v10.exe",
+            "A launch path expanding to a reserved component must omit only its mapped offer, without filename inference.");
+        Check(offers.Single(v => v.Version == "2{version}").Packages.Single().PortableLaunchPath == "COM2{version}/editor-v2{version}.exe",
+            "Placeholder-like text in a release tag was expanded recursively.");
+
+        http.CatalogJson = """
+            {"apps":[{"repository":"https://github.com/example/editor","packageTargets":{
+              "mac":{"x64":{"asset":"editor-{tag}.intel.zip","launch":"Editor.app/Contents/MacOS/Editor"}}},
+              "packageTargetFallbacks":[{"mac":{
+                "x64":{"asset":"editor-{tag}.universal.zip","launch":"Editor.app/Contents/MacOS/Editor"},
+                "arm64":{"asset":"editor-{tag}.universal.zip","launch":"Editor.app/Contents/MacOS/Editor"}}}]}]}
+            """;
+        source = new CodeReposSource(client, Feed, new PackageHost("macOS", Architecture.Arm64, new Version(14, 0)));
+        app = (await source.GetCatalogAsync()).Single();
+        http.Respond = (_, _) => Page(new[] { "stable", "rc1", "beta1", "alpha1", "dev1" }.Select(label =>
+        {
+            string tag = "4.8-" + label;
+            object[] assets = label == "stable"
+                ? [Asset($"editor-{tag}.intel.zip"), Asset($"editor-{tag}.universal.zip")]
+                : [Asset($"editor-{tag}.universal.zip"), Asset($"editor-{tag}.dSYM.zip")];
+            return GhRelease(tag, "2024-01-02", assets, prerelease: label != "stable");
+        }));
+        var releases = await source.GetVersionsAsync(app);
+        Check(releases.Select(v => v.Channel).SequenceEqual([ReleaseChannel.Release, ReleaseChannel.Beta, ReleaseChannel.Beta,
+            ReleaseChannel.Alpha, ReleaseChannel.Testing]), "Godot-style release suffixes did not select the expected channels.");
+        Check(releases.All(v => v.Packages.Count == 2 && v.Packages.Select(p => p.UpdateKey).Distinct().Count() == 2) &&
+            releases[0].Packages.Single(p => p.UpdateKey == "macos-x64-zip").FileName.EndsWith(".intel.zip") &&
+            releases.Skip(1).SelectMany(v => v.Packages).All(p => p.FileName.EndsWith(".universal.zip")),
+            "Fallbacks should keep one published editor per architecture and prefer the primary mapping.");
+    }
+
+    public static async Task RecentAndRateLimitedAsync()
+    {
+        using var http = new Transport();
+        using var client = new HttpClient(http);
+        var source = new CodeReposSource(client, Feed, Windows);
+        var editor = (await source.GetCatalogAsync()).Single(a => a.Id == "editor");
+        http.Respond = (uri, _) =>
+        {
+            Check(uri.AbsoluteUri == GitHub + "?per_page=20", $"Unexpected API page: {uri}");
+            return Page(Enumerable.Range(1, 20).Select(i => GhRelease($"v{i}", "2024-01-02", [Asset($"Editor-{i}.zip")])),
+                "Link", $"<{NextLink}>; rel=\"next\"");
+        };
+        Check((await source.GetVersionsAsync(editor)).Count == 20 && http.OtherRequests == 1, "Read beyond the latest 20 releases.");
+
+        const string page = "https://github.com/example/editor/releases";
+        const string route = "/example/editor/releases";
+        string Card(int i) => $"""
+            <section id="release-v{i}"><a href="{route}/tag/v{i}">release</a>
+            <relative-time datetime="2024-01-{i:00}T12:00:00Z"></relative-time>
+            {(i == 20 ? "<span class='Label'>Pre-release</span>" : "")}
+            <div class="markdown-body"><span class="Label">Pre-release</span>
+            <details><summary>Assets</summary><a href="{route}/download/v{i}/Fixed.zip">release note link</a></details></div>
+            <details><summary><span>Assets</span></summary>{(i == 19
+                ? $"<include-fragment data-deferred-src='{page}/expanded_assets/v19'></include-fragment>"
+                : $"<a href='{route}/download/v{i}/Editor-{i}.zip'>editor</a>")}</details></section>
+            """;
+        var status = HttpStatusCode.Forbidden;
+        var failAssets = true;
+        http.Respond = (uri, _) =>
+        {
+            if (uri.Host == "api.github.com") return new(status) { Content = new StringContent("API rate limit exceeded") };
+            if (uri.AbsoluteUri == page) return Json(string.Concat(Enumerable.Range(11, 10).Reverse().Select(Card))
+                + $"<a rel='next' href='{route}?page=2'>Next</a>");
+            if (uri.AbsoluteUri == page + "?page=2") return Json(string.Concat(Enumerable.Range(1, 10).Reverse().Select(Card))
+                + $"<a rel='next' href='{route}?page=3'>Next</a>");
+            if (uri.AbsoluteUri == page + "/expanded_assets/v19") return failAssets ? new(HttpStatusCode.ServiceUnavailable) : Json($"""
+                <ul><li><a href="{route}/download/v19/Editor-19.zip">editor</a></li>
+                <li><a href="/elsewhere/else/releases/download/v19/Fixed.zip">wrong repository</a></li>
+                <li><a href="{route}/download/v20/Fixed.zip">wrong tag</a></li>
+                <li><a href="/example/editor/archive/refs/tags/v19.zip">Source code</a></li></ul>
+                """);
+            throw new InvalidOperationException($"Unexpected fallback URL: {uri}");
+        };
+        await source.RefreshCatalogAsync();
+        await Throws<HttpRequestException>(() => source.GetVersionsAsync(editor));
+        failAssets = false;
+        status = HttpStatusCode.TooManyRequests;
+        var versions = await source.GetVersionsAsync(editor);
+        Check(versions.Count == 20 && versions[0] is { Version: "20", Channel: ReleaseChannel.Beta } &&
+            versions[1] is { Version: "19", Channel: ReleaseChannel.Release } &&
+            versions[1].Packages.Single() is { PortableLaunchPath: "bin-19/editor-v19.exe" } package &&
+            package.DownloadUri.AbsoluteUri == page + "/download/v19/Editor-19.zip",
+            "Cold rate-limited discovery lost the advertised package, launcher, order or prerelease channel.");
+        int requests = http.OtherRequests;
+        Check((await source.GetVersionsAsync(editor)).Count == 20 && http.OtherRequests == requests, "Fetched fallback pages twice.");
+
+        await source.RefreshCatalogAsync();
+        http.Respond = (uri, _) => uri.Host == "api.github.com" ? new(HttpStatusCode.Forbidden) :
+            throw new Exception($"Access denial is not a rate limit: {uri}");
+        await Throws<HttpRequestException>(() => source.GetVersionsAsync(editor));
     }
 
     private static object Asset(string name, string? url = null) =>

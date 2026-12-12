@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace SimpleAppHub.Plugin.CodeRepos;
 
@@ -6,22 +7,42 @@ public partial class CodeReposSource
 {
     private sealed record AssetRule(PackageTarget Target, string Asset, string? Launch, PortableArchiveFormat Format);
 
+    [GeneratedRegex(@"\{tag\}|\{version\}")]
+    private static partial Regex ReleasePlaceholder();
+
+    // Replace tokens from the template only; a release tag is data, never another template.
+    private static string Expand(string template, string tag, string version) =>
+        ReleasePlaceholder().Replace(template, match => match.Value == "{tag}" ? tag : version);
+
     private static IReadOnlyList<AssetRule> ParseAssetRules(JsonElement app, string path)
     {
-        if (!app.TryGetProperty("packageTargets", out var targets)) return [];
         var rules = new List<AssetRule>();
-        foreach (var (target, entry, entryPath) in TargetEntries(targets, path + ".packageTargets"))
+        if (app.TryGetProperty("packageTargets", out var targets))
+            AddRules(targets, path + ".packageTargets");
+        if (app.TryGetProperty("packageTargetFallbacks", out _))
         {
-            ValidateTargetFields(entry, "asset", entryPath);
-            var asset = StringProperty(entry, "asset", entryPath);
-            var example = asset.Replace("{tag}", "v1").Replace("{version}", "1");
-            if (!PortableComponent(example) || example.Contains('{') || example.Contains('}'))
-                throw Invalid(entryPath + ".asset", "expected a filename with optional {tag} or {version} placeholders");
-            var format = MappedFormat(example, target.OS, entryPath + ".asset");
-            var launch = entry.TryGetProperty("launch", out var value) ? ValidateLaunchPath(value, entryPath + ".launch") : null;
-            rules.Add(new(target, asset, launch, format));
+            int i = 0;
+            foreach (var fallback in ArrayProperty(app, "packageTargetFallbacks", path))
+                AddRules(fallback, $"{path}.packageTargetFallbacks[{i++}]");
         }
         return rules;
+
+        void AddRules(JsonElement set, string setPath)
+        {
+            foreach (var (target, entry, entryPath) in TargetEntries(set, setPath))
+            {
+                ValidateTargetFields(entry, "asset", entryPath);
+                var asset = StringProperty(entry, "asset", entryPath);
+                var example = Expand(asset, "v1", "1");
+                if (!PortableComponent(example) || example.Contains('{') || example.Contains('}'))
+                    throw Invalid(entryPath + ".asset", "expected a filename with optional {tag} or {version} placeholders");
+                var format = MappedFormat(example, target.OS, entryPath + ".asset");
+                var launch = entry.TryGetProperty("launch", out var value) ? ValidateLaunchPath(value, entryPath + ".launch") : null;
+                if (launch != null && Expand(launch, "", "").IndexOfAny(['{', '}']) >= 0)
+                    throw Invalid(entryPath + ".launch", "only {tag} and {version} placeholders are supported");
+                rules.Add(new(target, asset, launch, format));
+            }
+        }
     }
 
     // Scoped to the catalog snapshot. Reload and Update replace the pointer even if the
@@ -66,13 +87,19 @@ public partial class CodeReposSource
     {
         var byName = release.Assets.Distinct().ToLookup(a => a.Name, StringComparer.Ordinal);
         var mapped = new HashSet<string>(StringComparer.Ordinal);
+        var selected = new HashSet<System.Runtime.InteropServices.Architecture>();
         var packages = new List<AppPackage>();
         foreach (var rule in rules)
         {
-            var name = rule.Asset.Replace("{tag}", release.Tag).Replace("{version}", version);
+            var name = Expand(rule.Asset, release.Tag, version);
             mapped.Add(name); // An explicit target takes precedence over filename inference on every OS.
-            if (rule.Target.OS != _host.OS || !byName.Contains(name)) continue;
-            packages.Add(MappedPackage(rule.Target, name, Download(name), rule.Format, rule.Launch));
+            if (rule.Target.OS != _host.OS || !byName.Contains(name) || selected.Contains(rule.Target.Architecture)) continue;
+            var launch = rule.Launch == null ? null : Expand(rule.Launch, release.Tag, version);
+            // Even a safe tag can form a reserved component (e.g. COM + 1). Omit this offer,
+            // never fall back to an inferred package that could enable hooks.
+            if (launch != null && !PortableLaunchPath(launch)) continue;
+            packages.Add(MappedPackage(rule.Target, name, Download(name), rule.Format, launch));
+            selected.Add(rule.Target.Architecture);
         }
         foreach (var assets in byName)
         {

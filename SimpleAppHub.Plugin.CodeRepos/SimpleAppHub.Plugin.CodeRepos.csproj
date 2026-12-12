@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
     <InternalsVisibleTo Include="SimpleAppHub.Tests" />
     <ProjectReference Include="..\SimpleAppHub.Plugin\SimpleAppHub.Plugin.csproj" />
   </ItemGroup>

@@ -11,7 +11,8 @@ internal sealed record ReleaseList(IReadOnlyList<RepositoryRelease> Releases, Da
 
 internal static partial class RepositoryReleases
 {
-    private const string PageSize = "per_page=100";
+    private const int ReleaseLimit = 20;
+    private static readonly string PageSize = $"per_page={ReleaseLimit}";
     private static readonly JsonDocumentOptions JsonOptions = new() { AllowDuplicateProperties = false };
 
     internal static Uri Endpoint(Uri repository, out string project)
@@ -66,6 +67,13 @@ internal static partial class RepositoryReleases
             request.Headers.Accept.ParseAdd(github ? "application/vnd.github+json" : "application/json");
             request.Headers.CacheControl = new() { NoCache = true };
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            if (github && (response.RequestMessage?.RequestUri is not { } target || SameCollection(endpoint, target)) &&
+                await IsRateLimitedAsync(response, token).ConfigureAwait(false))
+            {
+                // Discard any partial API result; read one consistent window from GitHub's public releases page.
+                var releasesPage = new Uri("https://github.com/" + endpoint.AbsolutePath["/repos/".Length..]);
+                return await ReadGitHubWebAsync(client, releasesPage, token).ConfigureAwait(false);
+            }
             response.EnsureSuccessStatusCode();
             if (response.StatusCode != HttpStatusCode.OK)
                 throw new HttpRequestException($"Expected a complete releases page; received HTTP {(int)response.StatusCode}.");
@@ -98,8 +106,9 @@ internal static partial class RepositoryReleases
                     if (file != null) files.Add(file);
                 }
                 releases.Add((date, new(tag, Channel(tag, github && Flag(item, "prerelease")), files.AsReadOnly())));
+                if (releases.Count == ReleaseLimit) break;
             }
-            url = NextPage(response, endpoint, url, github, page);
+            url = releases.Count == ReleaseLimit ? null : NextPage(response, endpoint, url, github, page);
             ++page;
         }
 
@@ -108,6 +117,16 @@ internal static partial class RepositoryReleases
             .DistinctBy(r => r.Tag, StringComparer.Ordinal).ToArray();
         token.ThrowIfCancellationRequested();
         return new(ordered, freshUntil);
+    }
+
+    private static async Task<bool> IsRateLimitedAsync(HttpResponseMessage response, CancellationToken token)
+    {
+        if (response.StatusCode == HttpStatusCode.TooManyRequests) return true;
+        if (response.StatusCode != HttpStatusCode.Forbidden) return false;
+        if (response.Headers.RetryAfter != null || response.ReasonPhrase?.Contains("rate limit", StringComparison.OrdinalIgnoreCase) == true ||
+            response.Headers.TryGetValues("X-RateLimit-Remaining", out var remaining) && remaining.Contains("0")) return true;
+        // GitHub can report a secondary rate limit only in its JSON error message.
+        return (await response.Content.ReadAsStringAsync(token).ConfigureAwait(false)).Contains("rate limit", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsReleaseCollection(Uri uri)

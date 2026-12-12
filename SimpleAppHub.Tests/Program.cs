@@ -25,6 +25,11 @@ internal static class Program
             try { await PublishedCatalogSmoke.RunAsync(); return 0; }
             catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
         }
+        if (args is ["--verify-godot-rate-limit"])
+        {
+            try { await PublishedGodotPicker.RunAsync(); return 0; }
+            catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        }
         if (args is ["--verify-passenger"] or ["--verify-passenger", _])
         {
             try
@@ -56,6 +61,7 @@ internal static class Program
             ("Host OS families, aliases and releases without host builds", CatalogHostFamilyAsync),
             ("Explicit catalog platform and architecture mappings", PackageMappingTests.RunAsync),
             ("GitHub pointer discovery, mapped assets and tracked updates", CodeReposDiscoveryTests.GitHubAsync),
+            ("Recent release limit and GitHub picker discovery without API quota", CodeReposDiscoveryTests.RecentAndRateLimitedAsync),
             ("GitLab pointer discovery, pagination and conventional assets", CodeReposDiscoveryTests.GitLabAsync),
             ("Repository discovery cancellation, failure isolation and retry", CodeReposDiscoveryTests.FailuresAsync),
             ("Minimal repository pointers, asset rules and release cache refresh", CodeReposDiscoveryTests.PointerRulesAsync),

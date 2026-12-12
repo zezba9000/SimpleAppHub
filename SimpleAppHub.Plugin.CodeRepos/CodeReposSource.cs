@@ -128,7 +128,7 @@ public partial class CodeReposSource(HttpClient client, Uri catalogUri) : IAppSo
             string? project = null;
             if (item.TryGetProperty("versions", out _))
             {
-                if (item.TryGetProperty("packageTargets", out _))
+                if (item.TryGetProperty("packageTargets", out _) || item.TryGetProperty("packageTargetFallbacks", out _))
                     throw Invalid(path, "use app-level packageTargets for repository discovery or per-version targets with explicit versions");
                 var listed = ParseVersions(item, path, token);
                 source = _ => Task.FromResult(listed);

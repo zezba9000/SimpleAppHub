@@ -45,26 +45,28 @@ Code Repos catalogs are repository pointers. A minimal live catalog is `{"apps":
 
 Set the optional `website` field to the app's public HTTP(S) homepage (for example, `"website": "https://passenger-ide.net/"`). It is separate from `repository`, which still supplies releases. If the homepage has no usable favicon, `iconUrl` can point directly to a public PNG or ICO. Both fields are optional for repository pointers and explicit catalogs.
 
-Published release assets named `win11-x64.zip`, `linuxX-arm64.zip`, etc. work without any mapping. For other names, set `packageTargets` **once on the app**, not once per release. Each `asset` matches an uploaded filename exactly; `{tag}` is the original tag and `{version}` drops a leading `v` before a digit. For example:
+Published release assets named `win11-x64.zip`, `linuxX-arm64.zip`, etc. work without any mapping. For other names, set `packageTargets` **once on the app**, not once per release. Both `asset` and `launch` can use `{tag}` (the original tag) and `{version}` (the tag without a leading `v` or `V` before a digit). The expanded `asset` must match an uploaded filename exactly. For example:
 
 ```json
 {
   "repository": "https://gitlab.com/example/tools/editor",
   "packageTargets": {
-    "win": { "x64": { "asset": "Editor-{version}-portable.zip", "launch": "Editor/Editor.exe" } },
+    "win": { "x64": { "asset": "Editor-{version}-portable.zip", "launch": "Editor/Editor-{tag}.exe" } },
     "mac": { "arm64": { "asset": "Editor-macos-arm64.zip", "launch": "Editor.app/Contents/MacOS/Editor" } },
     "lin": { "arm": { "asset": "Editor-{tag}-armhf.tar.gz", "launch": "Editor/editor" } }
   }
 }
 ```
 
-Selecting the app queries the host’s releases API. Versions appear newest by publication date, and only if a published asset matches the current OS. Other architectures on the same OS remain available with a warning. Drafts, upcoming releases, generated source archives and tags that cannot be used as version folder names are skipped. Tag labels such as `alpha`, `beta`, `rc` and `nightly` select the corresponding channel; otherwise a GitHub prerelease goes to **Beta**. GitLab projects must publish release asset links, not just Git tags or CI artifacts.
+Selecting the app queries the host’s releases API for up to **20 recent published releases**, across all channels. The picker shows matching releases newest first; a channel can be empty if it has no build for the current OS in that window. Other architectures on the same OS remain available with a warning. Drafts, upcoming releases, generated source archives and tags that cannot be used as version folder names are skipped. Tag labels such as `alpha`, `beta`, `rc` and `nightly` select the corresponding channel; otherwise a GitHub prerelease goes to **Beta**. GitLab projects must publish release asset links, not just Git tags or CI artifacts.
 
-Channel switches can reuse a recent result for up to five minutes. **Reload selected**, individual **Update** and **Update All Apps** check again even when the pointer catalog hasn’t changed. Host errors (including rate limits) are reported rather than treating an incomplete history as current.
+If filenames change between releases, an optional app-level `packageTargetFallbacks` array accepts additional maps in the same format as `packageTargets`. For each architecture the hub uses the first matching rule, checking `packageTargets` first. For example, Godot can prefer architecture-specific macOS ZIPs and fall back to a universal ZIP when that is all a release provides.
 
-`launch` is relative to the archive root, including any wrapper. A valid payload manifest takes precedence. ZIPs with a portable launch path and mapped Linux `.tar.gz` packages never run hooks. Standard metadata-based ZIPs retain their validation and hook behavior.
+If GitHub rate-limits the API, Code Repos reads the repository’s public Releases pages and their published asset links instead. This works on first use, without a token or a previously cached list. Channel switches can reuse a recent result for up to five minutes. **Reload selected**, individual **Update** and **Update All Apps** check again even when the pointer catalog hasn’t changed. If discovery fails, the hub reports the error instead of treating a partially loaded list as current.
 
-**Offline or fixed catalogs** can still include `versions`. Its presence, even `[]`, opts that app out of host discovery. Each version can use `packages` with absolute HTTP(S) URLs or paths relative to the catalog, and per-version `packageTargets` with `url` instead of `asset`. See the [bundled offline catalog](SimpleAppHub/Sample/catalog.json).
+`launch` is relative to the archive root, including any wrapper. For tag `v2.0`, the Windows example selects `Editor-2.0-portable.zip` and launches `Editor/Editor-v2.0.exe` from its payload. If expansion produces a reserved or otherwise unsafe path component, that target is not offered for the release. A valid payload manifest takes precedence. ZIPs with a portable launch path and mapped Linux `.tar.gz` packages never run hooks. Standard metadata-based ZIPs retain their validation and hook behavior.
+
+**Offline or fixed catalogs** can still include `versions`. Its presence, even `[]`, opts that app out of host discovery. Each version can use `packages` with absolute HTTP(S) URLs or paths relative to the catalog, and per-version `packageTargets` with `url` instead of `asset`. Per-version `launch` paths are literal; placeholders are not expanded. See the [bundled offline catalog](SimpleAppHub/Sample/catalog.json).
 
 ## Built-in app sources
 

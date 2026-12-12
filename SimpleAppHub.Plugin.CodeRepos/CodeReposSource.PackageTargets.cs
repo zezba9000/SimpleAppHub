@@ -93,11 +93,13 @@ public partial class CodeReposSource
         if (value.ValueKind != JsonValueKind.String)
             throw Invalid(path, "expected a relative launch path");
         var launch = value.GetString()!;
-        // Match the installer’s portable component rules on every host; Path.IsPathRooted alone is OS-specific.
-        if (!launch.Split('/', '\\').All(PortableComponent))
+        if (!PortableLaunchPath(launch))
             throw Invalid(path, "expected a relative launch path without traversal or reserved components");
         return launch;
     }
+
+    // Match the installer’s portable component rules on every host; Path.IsPathRooted alone is OS-specific.
+    private static bool PortableLaunchPath(string path) => path.Split('/', '\\').All(PortableComponent);
 
     private static bool PortableComponent(string part)
     {

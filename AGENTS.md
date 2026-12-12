@@ -24,16 +24,16 @@ All plugins **must** reference `SimpleAppHub.Plugin` and implement its interface
 Check out [SimpleUpdate](https://github.com/zezba9000/SimpleUpdate) beside this repository for the built-in hub updater. From the repository root, build with `dotnet build SimpleAppHub.slnx` and run with `dotnet run --project SimpleAppHub`. For a store-managed build or a checkout without SimpleUpdate, pass `-p:EnableBuiltInUpdates=false`.
 Run the offline integration checks with `dotnet run --project SimpleAppHub.Tests`.
 
-The first milestone is a working catalog-to-install flow. To try it without a server:
+To try the catalog-to-install flow without a server, use a Debug build:
 
 1. In **Settings**, add a writable install location (a temporary folder works).
 2. In **Catalog**, select **Welcome Guide** and install the default **latest** option to track the selected channel, or choose a concrete version to pin it.
 3. In **Installed**, launch the guide. Close and reopen the hub: the version should still be listed.
 4. Repair the version from **Catalog**, or uninstall it from **Installed**. Other version folders should remain untouched.
 
-The public catalog is an `apps` list of repository pointers with optional display metadata and asset rules. `SimpleAppHub/Sample/catalog.json` illustrates the explicit offline alternative: `versions` in newest-first order with package paths relative to the catalog. The build generates its ZIPs from `SimpleAppHub/Sample/WelcomeGuide/`.
+The public catalog is an `apps` list of repository pointers with optional display metadata and asset rules. `SimpleAppHub/Sample/catalog.json` illustrates the explicit offline alternative: `versions` in newest-first order with package paths relative to the catalog. Debug builds generate its ZIPs from `SimpleAppHub/Sample/WelcomeGuide/`.
 
-The hub starts with two JSON catalogs: the protected **Bundled sample** and [**SimpleAppHub Catalogs**](https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json), labeled **(default)**. The remote is added once when upgrading older settings, without replacing custom feeds or install locations. If it is slow or offline, the sample, installed apps, and Settings remain usable. Blender, Krita, and installed source plugins contribute additional Catalog results without adding URLs to these settings.
+The hub starts with [**SimpleAppHub Catalogs**](https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json), labeled **(default)**. Debug builds also ship the protected **Bundled sample**. Release builds omit its Settings entry and payload, and filter `simpleapphub.welcome` and `simpleapphub.testapp` out of JSON catalog results without changing the catalog or installed library. The remote is added once when upgrading older settings, without replacing custom feeds or install locations. If it is slow or offline, installed apps and Settings remain usable. Blender, Krita, and installed source plugins contribute additional Catalog results without adding URLs to these settings.
 
 In **Settings → Catalog sources**, add a JSON catalog by HTTP(S) URL or absolute file path. Select a source to reload it, change its address with **Save address**, or remove it. Only the sample is protected. Editing or removing the default persists across restarts and leaves installed apps on disk. The Catalog tab searches all loaded sources together; each result names its source.
 

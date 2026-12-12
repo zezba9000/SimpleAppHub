@@ -13,6 +13,11 @@ internal sealed class CatalogApp(AppInfo app, CatalogFeed feed)
 
 internal sealed class CatalogFeed(Uri address, Func<IAppSourcePlugin> createSource)
 {
+#if !DEBUG
+    // Code Repos uses host/owner/repo as the ID when a repository pointer omits "id".
+    private static readonly HashSet<string> InternalAppIds = new(StringComparer.OrdinalIgnoreCase)
+        { "simpleapphub.welcome", "simpleapphub.testapp", "github.com/zezba9000/SimpleAppHub.TestApp" };
+#endif
     public CatalogFeed(IAppSourcePlugin plugin) : this(new Uri("plugin:" + Uri.EscapeDataString(plugin.Id)), () => plugin)
     {
         Key = "plugin:" + plugin.Id.ToLowerInvariant();
@@ -45,8 +50,13 @@ internal sealed class CatalogFeed(Uri address, Func<IAppSourcePlugin> createSour
         await _reload.WaitAsync(cancellationToken);
         try
         {
-            var apps = revalidate ? await Source.RefreshCatalogAsync(cancellationToken) : await Source.GetCatalogAsync(cancellationToken);
+            IEnumerable<AppInfo> apps = revalidate ? await Source.RefreshCatalogAsync(cancellationToken) : await Source.GetCatalogAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+#if !DEBUG
+            // Filter JSON catalogs at consumption time, including cached catalogs and local copies.
+            if (PluginName == null)
+                apps = apps.Where(app => !InternalAppIds.Contains(app.Id));
+#endif
             Apps = apps.Select(app => new CatalogApp(app, this)).ToArray();
             LoadError = Source.LastCacheWarning is { } warning ? $"{Label}: {warning}" : null;
         }

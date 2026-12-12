@@ -146,7 +146,7 @@
                                     <Button Grid.Column="1" x:Name="RestoreDefaultCatalog" Content="Restore default catalog" IsVisible="False"
                                             ToolTip.Tip="Add SimpleAppHub.Catalogs back to your sources." />
                                 </Grid>
-                                <TextBlock Text="The bundled sample is always included. Select another source to change its address or remove it." Classes="secondary" />
+                                <TextBlock Text="Select a catalog to reload it. You can edit or remove configured sources." Classes="secondary" />
                                 <ListBox x:Name="CatalogList" MaxHeight="145" />
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <Button x:Name="ReloadCatalog" Content="Reload selected" />

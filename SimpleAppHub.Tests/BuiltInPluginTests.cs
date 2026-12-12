@@ -18,7 +18,8 @@ internal static class BuiltInPluginTests
         {
             var temp = Directory.CreateTempSubdirectory("Hub-BuiltIns-");
             string settings = Path.Combine(temp.FullName, "settings.json"), root = Path.Combine(temp.FullName, "apps");
-            string[] addresses = ["https://example.test/one.json", "https://example.test/two.json"];
+            Uri local = new(DesktopCatalogFixture.WriteMapped(temp.FullName));
+            string[] addresses = [local.AbsoluteUri, "https://example.test/one.json", "https://example.test/two.json"];
             // Older "remove Blender" settings already meant disabled; CodeReposEnabled didn't exist.
             File.WriteAllText(settings, System.Text.Json.JsonSerializer.Serialize(new
                 { Catalogs = addresses, Roots = new[] { root }, ActiveRoot = root, DefaultCatalogSeeded = true, BlenderEnabled = false }));
@@ -37,8 +38,10 @@ internal static class BuiltInPluginTests
             void Click(string name) => Get<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             async Task Until(Func<bool> done) { while (!done()) await Task.Delay(10, timeout.Token); }
             IEnumerable<CatalogApp> Apps() => Get<ListBox>("Apps").Items.Cast<CatalogApp>();
-            void SelectSampleVersion()
+            void SelectLocalPin()
             {
+                var apps = Get<ListBox>("Apps");
+                apps.SelectedItem = Apps().Single(e => e.Feed.Address == local);
                 var versions = Get<ComboBox>("Versions");
                 versions.SelectedItem = versions.Items.Cast<AppVersion>().Single(v => v.Version == "1.0");
             }
@@ -53,8 +56,9 @@ internal static class BuiltInPluginTests
             try
             {
                 window.Show();
-                await Until(() => catalogRequests == 2 && Get<Button>("Install").IsEffectivelyEnabled);
-                SelectSampleVersion();
+                await Until(() => catalogRequests == 2 && Get<TabControl>("Pages").IsEnabled && Apps().Any(e => e.Feed.Address == local));
+                SelectLocalPin();
+                if (!Get<Button>("Install").IsEffectivelyEnabled) throw new Exception("Local catalog app cannot be installed");
                 Click("Install");
                 if (window.OwnedWindows.SingleOrDefault() is { } warning)
                     warning.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Continue"))
@@ -79,12 +83,13 @@ internal static class BuiltInPluginTests
                     !Equals(Get<Button>("ToggleBuiltIn").Content, "Enable plugin"))
                     throw new Exception("Disabled JSON sources were loaded at startup");
                 Click("ToggleBuiltIn");
-                await Until(() => catalogRequests == 4 && Apps().Any(e => e.Feed.IsSample));
+                await Until(() => catalogRequests == 4 && Apps().Any(e => e.Feed.Address == local));
                 stalled.SetResult();
                 await Until(() => Get<ListBox>("CatalogList").Items.Cast<CatalogFeed>().All(f => !f.IsLoading));
-                Get<ListBox>("Apps").SelectedItem = Apps().Single(e => e.Feed.IsSample);
-                SelectSampleVersion();
-                if (Get<ListBox>("CatalogList").ItemCount != 3 || !HubSettings.Load(settings).CodeReposEnabled ||
+                SelectLocalPin();
+                var restoredAddresses = Get<ListBox>("CatalogList").Items.Cast<CatalogFeed>()
+                    .Where(f => !f.IsSample).Select(f => f.Address.AbsoluteUri);
+                if (!restoredAddresses.SequenceEqual(addresses) || !HubSettings.Load(settings).CodeReposEnabled ||
                     !Get<Button>("Repair").IsEnabled || !Get<Border>("CatalogControls").IsVisible)
                     throw new Exception("Re-enabling Code Repos did not restore saved catalogs and installation ownership");
                 return true;

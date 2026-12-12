@@ -1,4 +1,4 @@
-using System.Text.Json;
+using System.Net;
 
 namespace SimpleAppHub.Services;
 
@@ -8,27 +8,25 @@ internal static class HubRelease
     internal static readonly Version Current = new(typeof(HubRelease).Assembly.GetName().Version!.ToString(3));
 
 #if !BUILT_IN_UPDATES
-    // Store builds only read release metadata. No asset, updater configuration or helper is needed.
+    private const string Releases = "https://github.com/zezba9000/SimpleAppHub/releases/";
+
+    // GitHub redirects /latest to the published stable release. HEAD needs neither REST quota nor a response body.
     internal static async Task<Version?> CheckForNewerReleaseAsync(HttpClient client)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/zezba9000/SimpleAppHub/releases/latest");
+        using var request = new HttpRequestMessage(HttpMethod.Head, Releases + "latest");
         request.Headers.UserAgent.ParseAdd($"SimpleAppHub/{Current}");
-        request.Headers.Accept.ParseAdd("application/vnd.github+json");
-        using var response = await client.SendAsync(request);
-        response.EnsureSuccessStatusCode();
-        using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync());
-        return NewerStableVersion(json.RootElement, Current);
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        return NewerStableVersion(response, Current);
     }
 
-    internal static Version? NewerStableVersion(JsonElement release, Version current)
+    internal static Version? NewerStableVersion(HttpResponseMessage response, Version current)
     {
-        if (release.ValueKind != JsonValueKind.Object ||
-            !release.TryGetProperty("draft", out var draft) || draft.ValueKind != JsonValueKind.False ||
-            !release.TryGetProperty("prerelease", out var preview) || preview.ValueKind != JsonValueKind.False ||
-            !release.TryGetProperty("tag_name", out var tag) || tag.ValueKind != JsonValueKind.String)
+        const string tagPrefix = Releases + "tag/";
+        if (response.StatusCode != HttpStatusCode.OK || response.RequestMessage?.RequestUri is not { IsAbsoluteUri: true } uri ||
+            !uri.AbsoluteUri.StartsWith(tagPrefix, StringComparison.Ordinal))
             return null;
 
-        var text = tag.GetString()!;
+        var text = uri.AbsoluteUri[tagPrefix.Length..];
         if (text.StartsWith('v')) text = text[1..];
         return Version.TryParse(text, out var latest) && latest.Build >= 0 && latest.Revision == -1 &&
             latest.ToString() == text && latest > current ? latest : null;

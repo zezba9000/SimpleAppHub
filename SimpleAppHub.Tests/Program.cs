@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
 using SimpleAppHub.Plugin;
@@ -84,6 +85,7 @@ internal static class Program
             ("An unmanaged directory at the install destination is preserved", UnmanagedTargetAsync),
             ("Scripted install and uninstall hooks", ScriptsAsync),
             ("Default catalog first run, settings upgrades, deduplication and saved preferences", CatalogSettingsTests.RunAsync),
+            ("Build-specific catalog visibility, existing installs and restoring the default", InternalCatalogTests.RunAsync),
 #if !BUILT_IN_UPDATES
             ("Store update notice only for a newer stable release", StoreReleaseVersionsAsync),
 #endif
@@ -111,17 +113,26 @@ internal static class Program
     private static Task StoreReleaseVersionsAsync()
     {
         var current = new Version(1, 9, 0);
-        foreach (var (tag, draft, prerelease, expected) in new[]
+        const string tags = "https://github.com/zezba9000/SimpleAppHub/releases/tag/";
+        void CheckResponse(string? uri, string? expected, HttpStatusCode status = HttpStatusCode.OK)
         {
-            ("v1.10.0", false, false, "1.10.0"), ("1.10.0", false, false, "1.10.0"),
-            ("v1.9.0", false, false, null), ("v1.8.9", false, false, null),
-            ("v2.0.0", true, false, null), ("v2.0.0", false, true, null),
-            ("v2.0.0-rc.1", false, false, null), ("not a version", false, false, null)
-        })
-        {
-            var release = System.Text.Json.JsonSerializer.SerializeToElement(new { tag_name = tag, draft, prerelease });
-            Check(HubRelease.NewerStableVersion(release, current)?.ToString() == expected, $"Unexpected notice for {release}");
+            using var finalRequest = new HttpRequestMessage(HttpMethod.Head, uri);
+            using var response = new HttpResponseMessage(status) { RequestMessage = finalRequest };
+            Check(HubRelease.NewerStableVersion(response, current)?.ToString() == expected, $"Unexpected notice for {status}: {uri}");
         }
+
+        CheckResponse(tags + "v1.10.0", "1.10.0");
+        CheckResponse(tags + "1.10.0", "1.10.0");
+        foreach (string tag in new[] { "v1.9.0", "v1.8.9", "v2.0.0-rc.1", "v2.0.0+build", "v02.0.0", "v2.0", "v2.0.0.0",
+            "not-a-version", "v2.0.0/extra", "v2.0.0?tab=assets", "v2.0.0#notes" })
+            CheckResponse(tags + tag, null);
+        foreach (string? uri in new string?[] { null, "https://github.com/zezba9000/SimpleAppHub/releases/latest",
+            "http://github.com/zezba9000/SimpleAppHub/releases/tag/v2.0.0", "https://other.invalid/zezba9000/SimpleAppHub/releases/tag/v2.0.0",
+            "https://github.com:444/zezba9000/SimpleAppHub/releases/tag/v2.0.0", "https://github.com/other/SimpleAppHub/releases/tag/v2.0.0",
+            "https://github.com/zezba9000/Other/releases/tag/v2.0.0", "https://github.com/zezba9000/SimpleAppHub/tree/v2.0.0" })
+            CheckResponse(uri, null);
+        foreach (var status in new[] { HttpStatusCode.NoContent, HttpStatusCode.Redirect, HttpStatusCode.Forbidden, HttpStatusCode.NotFound })
+            CheckResponse(tags + "v2.0.0", null, status);
         return Task.CompletedTask;
     }
 #endif

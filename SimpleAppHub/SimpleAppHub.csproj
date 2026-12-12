@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -35,13 +35,15 @@
   </ItemGroup>
   <ItemGroup>
     <AvaloniaResource Include="Assets/AppIcon.png" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <Content Include="Sample/catalog.json" CopyToOutputDirectory="PreserveNewest" />
     <_SampleAsset Include="winX-x64;winX-arm64;linuxX-x64;linuxX-arm64;macosX-x64;macosX-arm64" />
     <_SampleFile Include="Sample/WelcomeGuide/*" />
     <Content Include="@(_SampleAsset->'$(IntermediateOutputPath)Sample/%(Identity).zip')"
              Link="Sample/packages/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <Target Name="BuildSamplePackages" BeforeTargets="PrepareForBuild"
+  <Target Name="BuildSamplePackages" BeforeTargets="PrepareForBuild" Condition="'$(Configuration)' == 'Debug'"
           Inputs="@(_SampleFile);$(MSBuildProjectFullPath)" Outputs="@(_SampleAsset->'$(IntermediateOutputPath)Sample/%(Identity).zip')">
     <MakeDir Directories="$(IntermediateOutputPath)Sample" />
     <ZipDirectory SourceDirectory="Sample/WelcomeGuide" DestinationFile="$(IntermediateOutputPath)Sample/%(_SampleAsset.Identity).zip" Overwrite="true" />

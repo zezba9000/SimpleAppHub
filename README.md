@@ -5,10 +5,12 @@ SimpleAppHub is an Avalonia desktop app for browsing catalogs and installing, la
 ## Try the public catalog
 
 1. Install the .NET 10 SDK and check out [SimpleUpdate](https://github.com/zezba9000/SimpleUpdate) beside this repository (`../SimpleUpdate`). Run `dotnet run --project SimpleAppHub` from the hub repository root. To run without that checkout, add `-p:EnableBuiltInUpdates=false`.
-2. Select **SimpleAppHub.TestApp** in **Catalog**, choose the matching package, and click **Install version**. You can choose a writable install location in **Settings** first.
-3. Open **Installed** and click **Launch** on the test app’s row. It should display “SimpleAppHub Test App.” Use **Uninstall** on that row to remove that copy.
+2. Select **Passenger IDE** in **Catalog**, choose the matching package, and click **Install version**. You can choose a writable install location in **Settings** first.
+3. Open **Installed** and click **Launch** on Passenger’s row. Use **Uninstall** on that row to remove that copy.
 
-The [default catalog](https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json) lists [TestApp](https://github.com/zezba9000/SimpleAppHub.TestApp/releases) and [Passenger IDE](https://github.com/Zaneris/passenger/releases). Passenger uses its upstream portable Windows and macOS ZIPs and Linux `.tar.gz` builds, without running a platform installer. You can remove this feed in **Settings → Catalog sources**. Choose **Restore default catalog** there to add it back without typing the URL. Only the bundled offline Welcome Guide catalog is protected.
+The [default catalog](https://raw.githubusercontent.com/zezba9000/SimpleAppHub.Catalogs/main/catalog.json) includes [Passenger IDE](https://github.com/Zaneris/passenger/releases) and [Godot](https://github.com/godotengine/godot-builds/releases). You can remove this feed in **Settings → Catalog sources** and choose **Restore default catalog** to add it back.
+
+Debug builds also include the protected offline **Welcome Guide** catalog and show [SimpleAppHub.TestApp](https://github.com/zezba9000/SimpleAppHub.TestApp/releases) from the default catalog. Release builds omit the bundled catalog and its packages, and ignore the two internal app IDs when reading JSON catalogs. The public catalog and previously installed copies are unchanged.
 
 Catalog rows with a project homepage show a **Website** link and load the site's icon in the background. **Installed** looks for artwork in that installed copy instead: an embedded Windows EXE icon, a macOS bundle icon, or a Linux icon associated with the launcher. No website or running app is needed. When no icon is available, the row shows a generic app symbol.
 
@@ -81,6 +83,8 @@ See [Writing a SimpleAppHub plugin](PluginDocs.md) for the plugin manifest, opti
 ## Updating SimpleAppHub itself
 
 The window title shows the running version. Portable builds check [SimpleAppHub releases](https://github.com/zezba9000/SimpleAppHub/releases) at startup without interrupting catalog browsing. Use **Check for updates** at the bottom left to check manually. A newer stable release is installed only after you choose **Install and restart**. This is separate from **Update All Apps**, which updates apps installed as `latest`, not the hub itself.
+
+If GitHub rate-limits the API, the portable updater checks the public latest release instead. It still requires the correct platform ZIP, exact byte length and GitHub-published SHA-256 digest.
 
 For in-place updates, extract an entire `SimpleAppHub-<rid>.zip` into a writable directory and launch the executable there. On Linux, use a folder in your home directory such as `~/Applications/SimpleAppHub` for the hub itself, separate from the apps it manages. Development builds and plain `dotnet publish` output do not have the ownership manifest required for an in-place update.
 

@@ -4,7 +4,6 @@ using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -29,8 +28,9 @@ internal static class DesktopSmoke
             string temp = Directory.CreateTempSubdirectory("SimpleAppHub-UI-").FullName;
             string settings = Path.Combine(temp, "settings.json");
             string root = Path.Combine(temp, "apps");
-            string first = WriteCatalog(temp, "first");
-            string second = WriteCatalog(temp, "second");
+            string first = DesktopCatalogFixture.WriteFilesOnly(temp);
+            string second = DesktopCatalogFixture.WriteMapped(temp);
+            Uri firstUri = new(first), secondUri = new(second);
             // A real settings file from the single-catalog version.
             File.WriteAllText(settings, JsonSerializer.Serialize(new { Catalog = first, Roots = new[] { root }, ActiveRoot = root }));
             int requests = 0;
@@ -44,13 +44,13 @@ internal static class DesktopSmoke
             async Task<HttpResponseMessage> Respond(HttpRequestMessage request, CancellationToken token)
             {
 #if !BUILT_IN_UPDATES
-                if (request.Method == HttpMethod.Get && request.RequestUri?.AbsoluteUri ==
-                    "https://api.github.com/repos/zezba9000/SimpleAppHub/releases/latest" && request.Headers.UserAgent.Count > 0)
+                if (request.Method == HttpMethod.Head && request.RequestUri?.AbsoluteUri ==
+                    "https://github.com/zezba9000/SimpleAppHub/releases/latest" && request.Headers.UserAgent.Count > 0)
                 {
                     if (++releaseRequests > 1) return new(HttpStatusCode.ServiceUnavailable);
                     var tag = await releaseTag.Task.WaitAsync(token);
-                    return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new
-                        { tag_name = tag, draft = false, prerelease = false })) };
+                    request.RequestUri = new Uri(request.RequestUri, "tag/" + tag);
+                    return new(HttpStatusCode.OK) { RequestMessage = request };
                 }
 #endif
                 if (request.RequestUri != HubSettings.DefaultCatalog)
@@ -69,6 +69,17 @@ internal static class DesktopSmoke
             MainWindow NewWindow() => TestHost.Window(settings, new RemoteHandler(Respond));
             var window = NewWindow();
             T Control<T>(string name) where T : Control => window.FindControl<T>(name) ?? throw new Exception($"Missing {name}.");
+            // Each active fixture contributes exactly one result, including the bundled guide in Debug.
+            static IEnumerable<Uri> ExpectedSources(Uri[] configured) =>
+#if DEBUG
+                configured.Prepend(HubSettings.SampleCatalog);
+#else
+                configured;
+#endif
+            bool ListsCatalogs(params Uri[] configured) => Control<ListBox>("CatalogList").Items.Cast<CatalogFeed>()
+                .Select(f => f.Address).SequenceEqual(ExpectedSources(configured));
+            bool ListsApps(params Uri[] configured) => Control<ListBox>("Apps").Items.Cast<CatalogApp>()
+                .Select(e => e.Feed.Address).SequenceEqual(ExpectedSources(configured));
             void SelectPinned()
             {
                 var versions = Control<ComboBox>("Versions");
@@ -210,28 +221,31 @@ internal static class DesktopSmoke
                     "Disabling Blender did not hide its catalog and offer Enable");
                 Control<TabControl>("Pages").SelectedIndex = 0;
                 var catalogs = Control<ListBox>("CatalogList");
-                Check(catalogs.ItemCount == 3 && !Control<Button>("RemoveCatalog").IsEnabled, "Sample or migrated catalogs missing");
+                Check(ListsCatalogs(firstUri, HubSettings.DefaultCatalog), "Incorrect catalogs after settings migration");
+#if DEBUG
+                Check(!Control<Button>("RemoveCatalog").IsEnabled, "Bundled catalog should not be removable");
                 Control<Button>("RemoveCatalog").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check(catalogs.ItemCount == 3, "Built-in catalog removal was not guarded");
+                Check(ListsCatalogs(firstUri, HubSettings.DefaultCatalog), "Built-in catalog removal was not guarded");
                 Check(Control<ListBox>("Apps").SelectedItem is CatalogApp { App.Name: "Welcome Guide" }, "Bundled catalog not selected");
+#endif
                 Control<TabControl>("Pages").SelectedIndex = 2;
                 var remote = catalogs.Items.Cast<CatalogFeed>().Single(f => f.Address == HubSettings.DefaultCatalog);
                 catalogs.SelectedItem = remote;
                 Check(!Control<Button>("RestoreDefaultCatalog").IsVisible, "Restore shown for an existing default");
                 Check(requests == 1 && remote.IsLoading && remote.Label.Contains("default") &&
                     Control<TextBox>("CatalogAddress").Text == HubSettings.DefaultCatalog.AbsoluteUri &&
-                    Control<Button>("RemoveCatalog").IsEffectivelyEnabled && Control<ListBox>("Apps").ItemCount == 2,
+                    Control<Button>("RemoveCatalog").IsEffectivelyEnabled && ListsApps(firstUri),
                     "A stalled default fetch blocked Settings or local catalogs");
                 response.SetResult(HttpStatusCode.ServiceUnavailable);
                 while (remote.IsLoading) await Task.Delay(10, timeout.Token);
                 Check(Control<TextBlock>("CatalogStatus").Text?.Contains(remote.Label) == true &&
-                    remote.LoadError != null && Control<ListBox>("Apps").ItemCount == 2, "Remote failure hid healthy catalogs or lacked an explanation");
+                    remote.LoadError != null && ListsApps(firstUri), "Remote failure hid healthy catalogs or lacked an explanation");
 
                 await ChangeAddress(Path.Combine(temp, "missing-replacement.json"));
                 Check(HubSettings.Load(settings).Catalogs.Contains(remote.Address.AbsoluteUri), "Failed edit removed the default");
                 await ChangeAddress(second);
                 Check(Control<Button>("RestoreDefaultCatalog").IsVisible, "Editing the default address did not offer restore");
-                Check(HubSettings.Load(settings).Catalogs.SequenceEqual([new Uri(first).AbsoluteUri, new Uri(second).AbsoluteUri]),
+                Check(HubSettings.Load(settings).Catalogs.SequenceEqual([firstUri.AbsoluteUri, secondUri.AbsoluteUri]),
                     "Default address edit did not preserve the feed list");
                 response = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 response.SetResult(HttpStatusCode.OK);
@@ -244,14 +258,16 @@ internal static class DesktopSmoke
                 Click("RemoveCatalog");
                 response.SetResult(HttpStatusCode.OK);
                 while (remote.IsLoading) await Task.Delay(10, timeout.Token);
-                Check(catalogs.ItemCount == 2 && Control<ListBox>("Apps").ItemCount == 2 && !Control<TextBlock>("CatalogStatus").IsVisible,
+                Check(ListsCatalogs(firstUri) && ListsApps(firstUri) && !Control<TextBlock>("CatalogStatus").IsVisible,
                     "A late response restored the removed default");
                 Control<TabControl>("Pages").SelectedIndex = 0;
                 search.Text = "does-not-match";
                 Dispatcher.UIThread.RunJobs();
                 Check(Control<ListBox>("Apps").ItemCount == 0, "Empty search result expected");
-                search.Text = "welcome";
+                search.Text = "Shared App";
                 Dispatcher.UIThread.RunJobs();
+                Check(Control<ListBox>("Apps").SelectedItem is CatalogApp match && match.Feed.Address == firstUri,
+                    "Search did not select the local fixture");
                 Control<ComboBox>("Channels").SelectedItem = ReleaseChannel.Testing;
                 Check(!Control<Button>("Install").IsEnabled, "Empty release channel allowed installation");
                 Control<ComboBox>("Channels").SelectedItem = ReleaseChannel.Release;
@@ -268,7 +284,11 @@ internal static class DesktopSmoke
                 Click("Install");
                 Answer("Continue");
                 await Ready();
-                Check(Control<ListBox>("Library").ItemCount == 1, "Expected one installed sample");
+                Check(Control<ListBox>("Library").ItemCount == 1, "Expected one installed fixture");
+                string pinnedFolder = Path.Combine(root, "Shared App", "1.0");
+                string readme = Path.Combine(pinnedFolder, "readme.txt");
+                Check(File.ReadAllText(readme) == "first", "Wrong payload installed");
+                File.WriteAllText(readme, "needs repair");
                 window.Close();
 
                 window = NewWindow();
@@ -277,17 +297,20 @@ internal static class DesktopSmoke
 #if !BUILT_IN_UPDATES
                 Check(releaseRequests == 2 && !Control<TextBlock>("HubReleaseNotice").IsVisible, "Offline store check showed a stale alert");
 #endif
-                Check(requests == 3 && Control<ListBox>("CatalogList").ItemCount == 2, "Removed default was fetched or listed after restart");
+                Check(requests == 3 && ListsCatalogs(firstUri), "Removed default was fetched or listed after restart");
+                var apps = Control<ListBox>("Apps");
+                apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address == firstUri);
                 SelectPinned();
                 Check(Control<Button>("Repair").IsEnabled, "Version not rediscovered after restart");
                 Click("Repair");
                 if (window.OwnedWindows.Count > 0) Answer("Continue");
                 await Ready();
+                Check(File.ReadAllText(readme) == "first", "Repair did not restore the pinned payload");
                 Control<TabControl>("Pages").SelectedIndex = 1;
                 ClickButton(RowButton((InstalledApp)Control<ListBox>("Library").Items[0]!, "Uninstall"));
                 Answer("Uninstall");
                 await Ready();
-                Check(Control<ListBox>("Library").ItemCount == 0 && !Directory.Exists(Path.Combine(root, "Welcome Guide", "1.0")),
+                Check(Control<ListBox>("Library").ItemCount == 0 && !Directory.Exists(pinnedFolder),
                     "Uninstall did not remove the selected version");
                 Control<TabControl>("Pages").SelectedIndex = 2;
                 string alternate = Path.Combine(temp, "alternate");
@@ -300,15 +323,14 @@ internal static class DesktopSmoke
                 Check(HubSettings.Load(settings).ActiveRoot == root, "Remaining location was not selected");
 
                 await AddCatalog(second);
-                await AddCatalog(new Uri(second).AbsoluteUri);
+                await AddCatalog(secondUri.AbsoluteUri);
+                // This path is already protected in Debug and cannot add a source in Release.
                 await AddCatalog(HubSettings.SampleCatalog.LocalPath);
                 await AddCatalog(Path.Combine(temp, "missing.json"));
-                catalogs = Control<ListBox>("CatalogList");
-                Check(catalogs.ItemCount == 3 && HubSettings.Load(settings).Catalogs.Length == 2, "Catalog add, duplication or rollback failed");
-                var apps = Control<ListBox>("Apps");
-                Check(apps.ItemCount == 3, "Results from all catalogs were not combined");
+                Check(ListsCatalogs(firstUri, secondUri) && HubSettings.Load(settings).Catalogs.Length == 2, "Catalog add, duplication or rollback failed");
+                Check(ListsApps(firstUri, secondUri), "Results from all catalogs were not combined");
                 Control<TabControl>("Pages").SelectedIndex = 0;
-                apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == first);
+                apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address == firstUri);
                 SelectPinned();
                 var (noLaunch, warningStatus) = await InstallSelectedAsync();
                 string notes = Path.Combine(root, noLaunch.Name, noLaunch.FolderName, "readme.txt");
@@ -326,7 +348,7 @@ internal static class DesktopSmoke
                 await Ready();
                 Check(!File.Exists(notes), "Could not remove the files-only package from Installed");
                 Control<TabControl>("Pages").SelectedIndex = 0;
-                apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == second);
+                apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address == secondUri);
                 SelectPinned();
                 var mapped = (AppPackage)Control<ComboBox>("Packages").SelectedItem!;
                 Check(mapped.FileName == "SharedApp-portable.zip" && mapped.TargetLabel != null && mapped.DisplayName.Contains("x64"),
@@ -355,7 +377,7 @@ internal static class DesktopSmoke
                 Answer("Uninstall");
                 await Ready();
                 Control<TabControl>("Pages").SelectedIndex = 0;
-                apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == first);
+                apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address == firstUri);
                 SelectPinned();
                 Check(!Control<Button>("Install").IsEnabled && !Control<Button>("Repair").IsEnabled, "Duplicate app ID claimed another catalog's install");
 
@@ -366,19 +388,21 @@ internal static class DesktopSmoke
                 await Ready();
                 catalogs = Control<ListBox>("CatalogList");
                 apps = Control<ListBox>("Apps");
-                Check(catalogs.ItemCount == 3 && apps.ItemCount == 2 && Control<ListBox>("Library").ItemCount == 1, "Unavailable catalog hid healthy sources or installs");
+                Check(ListsCatalogs(firstUri, secondUri) && ListsApps(firstUri) && Control<ListBox>("Library").ItemCount == 1,
+                    "Unavailable catalog hid healthy sources or installs");
                 Control<TabControl>("Pages").SelectedIndex = 2;
-                catalogs.SelectedItem = catalogs.Items.Cast<CatalogFeed>().Single(f => f.Address.LocalPath == second);
+                catalogs.SelectedItem = catalogs.Items.Cast<CatalogFeed>().Single(f => f.Address == secondUri);
                 File.Move(second + ".bak", second);
                 Click("ReloadCatalog");
                 while (((CatalogFeed)catalogs.SelectedItem!).IsLoading) await Task.Delay(10, timeout.Token);
-                Check(apps.ItemCount == 3, "Reload did not restore the catalog");
-                apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address.LocalPath == second);
+                Check(ListsApps(firstUri, secondUri), "Reload did not restore the catalog");
+                apps.SelectedItem = apps.Items.Cast<CatalogApp>().Single(e => e.Feed.Address == secondUri);
                 SelectPinned();
                 Check(Control<Button>("Repair").IsEnabled, "Installed version lost its original catalog after restart");
                 Click("RemoveCatalog");
                 await Ready();
-                Check(catalogs.ItemCount == 2 && apps.ItemCount == 2 && HubSettings.Load(settings).Catalogs.Length == 1, "Removed catalog not removed from settings and results");
+                Check(ListsCatalogs(firstUri) && ListsApps(firstUri) && HubSettings.Load(settings).Catalogs.Length == 1,
+                    "Removed catalog not removed from settings and results");
                 Check(File.Exists(installed.LaunchFile) && Control<ListBox>("Library").ItemCount == 1, "Removing a catalog removed an installed app");
 
                 var restore = Control<Button>("RestoreDefaultCatalog");
@@ -389,11 +413,12 @@ internal static class DesktopSmoke
                 Check(!restore.IsVisible && remote.Address == HubSettings.DefaultCatalog && remote.IsLoading &&
                     Control<TabControl>("Pages").IsEnabled, "Restore did not immediately configure and select the default");
                 restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check(requests == 4 && HubSettings.Load(settings).Catalogs.SequenceEqual([new Uri(first).AbsoluteUri, remote.Address.AbsoluteUri]),
+                Check(requests == 4 && HubSettings.Load(settings).Catalogs.SequenceEqual([firstUri.AbsoluteUri, remote.Address.AbsoluteUri]),
                     "Restore duplicated a request, changed other feeds, or was not saved");
                 response.SetResult(HttpStatusCode.ServiceUnavailable);
                 while (remote.IsLoading) await Task.Delay(10, timeout.Token);
-                Check(remote.LoadError != null && !restore.IsVisible && catalogs.ItemCount == 3, "Offline restore lost the configured default");
+                Check(remote.LoadError != null && !restore.IsVisible && ListsCatalogs(firstUri, HubSettings.DefaultCatalog),
+                    "Offline restore lost the configured default");
                 window.Close();
                 cacheable = true;
                 response = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -452,42 +477,5 @@ internal static class DesktopSmoke
     private sealed class RemoteHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => send(request, token);
-    }
-
-    private static string WriteCatalog(string temp, string label)
-    {
-        string directory = Directory.CreateDirectory(Path.Combine(temp, label)).FullName;
-        var os = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsLinux() ? "linux" : "macos";
-        object release;
-        if (label == "second")
-        {
-            // A Passenger-style mapped launcher without metadata.xml. Its only effect on launch
-            // is an observable marker in the version directory; no GUI application is opened.
-            const string asset = "SharedApp-portable.zip";
-            string launch = OperatingSystem.IsWindows() ? "app/launch.cmd" : "app/launch.sh";
-            using (var zip = ZipFile.Open(Path.Combine(directory, asset), ZipArchiveMode.Create))
-            {
-                var entry = zip.CreateEntry(launch);
-                entry.ExternalAttributes = unchecked((int)0x81ed0000); // Regular file, 0755.
-                using var script = new StreamWriter(entry.Open());
-                script.Write((OperatingSystem.IsWindows() ? "@echo off\r\n" : "#!/bin/sh\n") + $"mkdir launched-{label}\n");
-            }
-            release = new { version = "1.0", channel = "Release", packages = Array.Empty<string>(),
-                packageTargets = new Dictionary<string, object> { [os] = new { x64 = new { url = asset, launch } } } };
-        }
-        else
-        {
-            string asset = $"{os}X-x64.zip";
-            File.WriteAllBytes(Path.Combine(directory, asset), HubFixture.Zip(("readme.txt", label)));
-            release = new { version = "1.0", channel = "Release", packages = new[] { asset } };
-        }
-        string path = Path.Combine(directory, "catalog.json");
-        File.WriteAllText(path, JsonSerializer.Serialize(new
-        {
-            apps = new[] { new { id = "shared.id", name = "Shared App", publisher = label, category = "Examples",
-                description = "", repository = "https://github.com/example/app",
-                versions = new[] { release } } }
-        }));
-        return path;
     }
 }

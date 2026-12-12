@@ -114,7 +114,7 @@ public partial class MainWindow : Window
                     HubReleaseNotice.IsVisible = true;
                 }
             }
-            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
             {
                 Trace.TraceInformation("Hub version check: {0}", ex.Message);
             }
@@ -141,9 +141,9 @@ public partial class MainWindow : Window
         ConfigureJsonFeeds();
         await RunAsync(async () =>
         {
-            // Select the bundled sample first, regardless of which custom file reads fastest.
-            if (_feeds.Count > 0) await LoadConfiguredFeedAsync(_feeds[0]);
-            await Task.WhenAll(_feeds.Skip(1).Where(f => f.Address.IsFile).Select(f => LoadConfiguredFeedAsync(f)));
+            // Select the debug sample first when present. Remote feeds load after Settings is usable.
+            if (_feeds.FirstOrDefault(f => f.IsSample) is { } sample) await LoadConfiguredFeedAsync(sample);
+            await Task.WhenAll(_feeds.Where(f => f.Address.IsFile && !f.IsSample).Select(f => LoadConfiguredFeedAsync(f)));
             LoadPlugins();
             await RegisterExistingMenusAsync([_settings.ActiveRoot]);
             await RefreshInstalledAsync();
@@ -175,7 +175,9 @@ public partial class MainWindow : Window
         _feeds.Clear();
         if (_settings.CodeReposEnabled)
         {
+#if DEBUG
             _feeds.Add(CreateFeed(HubSettings.SampleCatalog));
+#endif
             _feeds.AddRange(_settings.Catalogs.Select(address => CreateFeed(HubSettings.ParseCatalog(address))));
         }
         CatalogControls.IsVisible = _settings.CodeReposEnabled;
@@ -232,6 +234,11 @@ public partial class MainWindow : Window
             Status.Text = $"{existing.Label} is already in the catalog list.";
             return;
         }
+        if (HubSettings.SameCatalog(address, HubSettings.SampleCatalog))
+        {
+            Status.Text = "The bundled sample is only available in Debug builds.";
+            return;
+        }
         var feed = CreateFeed(address);
         Status.Text = $"Loading {feed.Label}…";
         await feed.ReloadAsync();
@@ -255,7 +262,7 @@ public partial class MainWindow : Window
         {
             SaveCatalogs(_feeds.Where(f => f != feed));
             _feeds.Remove(feed);
-            ShowCatalogs(_feeds[0]);
+            ShowCatalogs(_feeds.FirstOrDefault());
             Status.Text = $"Removed {feed.Label}. Installed apps were kept.";
         }
         return Task.CompletedTask;

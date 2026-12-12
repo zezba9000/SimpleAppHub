@@ -70,7 +70,7 @@ public partial class MainWindow
         "Provides Krita’s portable Windows ZIPs and Linux AppImages from KDE. Disabling this source keeps your installed versions.", _settings.KritaEnabled);
 
     private PluginItem CodeReposItem() => new("coderepos", "Code Repos", null,
-        "Provides the bundled sample and JSON catalogs. Disabling this source keeps your saved catalog addresses and installed apps.", _settings.CodeReposEnabled);
+        "Provides apps from JSON catalogs. Disabling this source keeps your saved catalog addresses and installed apps.", _settings.CodeReposEnabled);
 
     private void LoadPlugins()
     {

@@ -74,8 +74,12 @@ internal static class AppMenuFileTests
             var link = ReadLink(entry);
             Check(link.Target == launch && link.Work == slot && link.Args == "" &&
                 link.Description.StartsWith("SimpleAppHub slot: ", StringComparison.Ordinal) &&
-                Path.GetFileName(entry).StartsWith("Editor & 100% (latest) [", StringComparison.Ordinal),
+                Path.GetFileName(entry) == "Editor & 100% (latest).lnk",
                 $"Incorrect native link: '{link.Target}', '{link.Work}', '{link.Description}', '{link.Args}'.");
+            var legacy = Path.ChangeExtension(entry, null) + $" [{link.Description.Split(' ')[^1][..16]}].lnk";
+            File.Move(entry, legacy);
+            service.MigrateWindowsLink(release);
+            Check(Entries().Single() == entry && ReadLink(entry).Target == launch, "Legacy shortcut migration failed.");
         }
         else
         {
@@ -91,7 +95,7 @@ internal static class AppMenuFileTests
         Check(Entries().Length == 4, "Root, channel or pinned shortcuts collided.");
         foreach (var label in new[] { "Editor & 100% (latest-beta)", "Editor & 100% (version 1.0)" })
             Check(Entries().Any(path => OperatingSystem.IsWindows()
-                ? Path.GetFileName(path).StartsWith(label + " [", StringComparison.Ordinal)
+                ? Path.GetFileName(path) == label.Replace("(version ", "(") + ".lnk"
                 : File.ReadAllText(path).Contains("Name=" + label + "\n")), $"Missing menu label '{label}'.");
         var secondRelease = release with { Version = "2.0", Root = Path.Combine(release.Root, "..", rootName, ".") };
         if (OperatingSystem.IsWindows()) secondRelease = secondRelease with { Root = secondRelease.Root.ToUpperInvariant() };
@@ -120,7 +124,12 @@ internal static class AppMenuFileTests
         foreach (byte[] foreign in new[] { File.ReadAllBytes(sibling), "not a shortcut"u8.ToArray() })
         {
             File.WriteAllBytes(entry, foreign);
-            ExpectWriteFailure(() => service.Write(release, launch));
+            if (OperatingSystem.IsWindows())
+            {
+                service.Write(release, launch);
+                Check(Entries().Length == 5, "An occupied Windows shortcut name needs a separate entry.");
+            }
+            else ExpectWriteFailure(() => service.Write(release, launch));
             service.Remove(release with { LaunchFile = sibling });
             Check(File.ReadAllBytes(entry).SequenceEqual(foreign) && Entries().Length == 4,
                 "A foreign menu entry was replaced or deleted, or a temporary file leaked.");
@@ -128,6 +137,9 @@ internal static class AppMenuFileTests
         File.WriteAllBytes(entry, before);
         service.Remove(secondRelease);
         Check(!File.Exists(entry) && Entries().Length == 3, "Remove did not select just its own slot.");
+        var remaining = OperatingSystem.IsWindows() ? second with { Name = second.Name.ToUpperInvariant() } : second;
+        service.Write(remaining, Target(second, "updated.txt"));
+        Check(Entries().Length == 3, "Updating a remaining copy created a duplicate.");
         foreach (var other in new[] { pin, beta, second }) service.Remove(other);
         service.Remove(release);
         Check(Entries().Length == 0 && !Directory.EnumerateDirectories(menu).Any(), "Menu cleanup left files or groups.");

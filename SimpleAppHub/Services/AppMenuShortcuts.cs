@@ -36,7 +36,7 @@ internal sealed partial class AppMenuShortcuts
 
     internal bool Enabled => directory != null;
 
-    private sealed record Entry(string Slot, string Id, string Name, string Path);
+    private sealed record Entry(string Slot, string Id, string Name, string Path, string? LegacyPath = null);
 
     private Entry Locate(InstalledApp app)
     {
@@ -46,10 +46,46 @@ internal sealed partial class AppMenuShortcuts
         var id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
         var label = app.IsLatest ? app.FolderName : "version " + app.FolderName;
         var name = $"{app.Name} ({label})";
-        string filename = OperatingSystem.IsWindows()
-            ? $"{Shorten(app.Name)} ({Shorten(label)}) [{id[..16]}].lnk"
-            : $"simpleapphub-{id}.desktop";
-        return new(slot, id, name, Path.Combine(directory!, filename));
+        if (!OperatingSystem.IsWindows())
+            return new(slot, id, name, Path.Combine(directory!, $"simpleapphub-{id}.desktop"));
+
+        var stem = $"{Shorten(app.Name)} ({Shorten(app.FolderName)})";
+        var legacy = Path.Combine(directory!, $"{Shorten(app.Name)} ({Shorten(label)}) [{id[..16]}].lnk");
+        return new(slot, id, name, Path.Combine(directory!, stem + ".lnk"), legacy);
+    }
+
+    // Reuse a numbered copy even if an earlier install has since been removed.
+    private Entry ResolveCollision(Entry entry)
+    {
+        if (entry.LegacyPath == null || !Directory.Exists(directory)) return entry;
+        if (IsOwned(entry)) return entry;
+        var stem = Path.GetFileNameWithoutExtension(entry.Path);
+        foreach (var path in Directory.EnumerateFiles(directory, stem + " (*).lnk"))
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            if (name.Length <= stem.Length + 3 || !int.TryParse(name.AsSpan()[(stem.Length + 2)..^1], out int n) ||
+                n < 2 || !name.Equals($"{stem} ({n})", StringComparison.OrdinalIgnoreCase)) continue;
+            var candidate = entry with { Path = path };
+            if (IsOwned(candidate)) return candidate;
+        }
+        var available = entry;
+        for (int n = 2; Attributes(available.Path).HasValue; n++)
+            available = entry with { Path = Path.Combine(directory, $"{stem} ({n}).lnk") };
+        return available;
+    }
+
+    private static bool IsOwned(Entry entry) =>
+        Attributes(entry.Path) is { } attributes && Owns(entry, attributes);
+
+    internal void MigrateWindowsLink(InstalledApp app)
+    {
+        if (directory == null || !OperatingSystem.IsWindows() || IsLinkedWindowsGroup()) return;
+        var entry = Locate(app);
+        var old = entry with { Path = entry.LegacyPath! };
+        if (!IsOwned(old)) return;
+        entry = ResolveCollision(entry);
+        if (IsOwned(entry)) File.Delete(old.Path);
+        else File.Move(old.Path, entry.Path);
     }
 
     private static string Shorten(string text)
@@ -87,6 +123,7 @@ internal sealed partial class AppMenuShortcuts
 
         if (IsLinkedWindowsGroup()) throw new IOException($"The menu folder '{directory}' is a link.");
         Directory.CreateDirectory(directory);
+        entry = ResolveCollision(entry);
         var temp = Path.Combine(directory, ".simpleapphub-" + Guid.NewGuid().ToString("N") + ".tmp");
         using (File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
         try
@@ -101,6 +138,7 @@ internal sealed partial class AppMenuShortcuts
             // Same-directory rename: a failed write preserves the previous entry. When
             // creating an entry, don't clobber a file that arrived after the check.
             File.Move(temp, entry.Path, overwrite: attributes.HasValue);
+            if (entry.LegacyPath is { } legacy && IsOwned(entry with { Path = legacy })) File.Delete(legacy);
         }
         catch
         {
@@ -112,9 +150,9 @@ internal sealed partial class AppMenuShortcuts
     internal void Remove(InstalledApp app)
     {
         if (directory == null || IsLinkedWindowsGroup()) return;
-        var entry = Locate(app);
-        if (Attributes(entry.Path) is not { } attributes || !Owns(entry, attributes)) return;
-        File.Delete(entry.Path);
+        var entry = ResolveCollision(Locate(app));
+        if (IsOwned(entry)) File.Delete(entry.Path);
+        if (entry.LegacyPath is { } legacy && IsOwned(entry with { Path = legacy })) File.Delete(legacy);
         if (OperatingSystem.IsWindows())
         {
             // Never recurse: someone else's shortcut may share our menu folder.

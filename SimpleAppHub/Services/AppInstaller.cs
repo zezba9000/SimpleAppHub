@@ -30,7 +30,7 @@ public sealed class AppInstaller : IAppInstaller
 
     public IReadOnlyList<InstalledApp> ListInstalled(string root) => ScanInstalled(root);
 
-    private static IReadOnlyList<InstalledApp> ScanInstalled(string root, bool legacyMenusOnly = false)
+    private static IReadOnlyList<InstalledApp> ScanInstalled(string root, bool menuMigrationOnly = false)
     {
         root = NormalizeRoot(root);
         RejectLinks(root);
@@ -47,7 +47,8 @@ public sealed class AppInstaller : IAppInstaller
                     try
                     {
                         var owner = ReadOwner(dir, name, Component(Path.GetFileName(dir)));
-                        if (!legacyMenusOnly || !owner.Menu.HasValue) result.Add(Describe(root, dir, owner));
+                        if (!menuMigrationOnly || !owner.Menu.HasValue || (OperatingSystem.IsWindows() && owner.Menu == MenuStatus.Created))
+                            result.Add(Describe(root, dir, owner));
                     }
                     catch (Exception ex) when (Unreadable(ex)) { }
                 }
@@ -71,16 +72,22 @@ public sealed class AppInstaller : IAppInstaller
     internal async Task RegisterExistingMenusAsync(string root, IReadOnlyDictionary<string, AppMenuPolicy> policies, CancellationToken token)
     {
         if (!_menu.Enabled) return;
-        foreach (var app in ScanInstalled(root, legacyMenusOnly: true))
+        foreach (var app in ScanInstalled(root, menuMigrationOnly: true))
         {
             token.ThrowIfCancellationRequested();
-            if (app.CatalogKey == null || !policies.TryGetValue(app.CatalogKey, out var policy) || policy == AppMenuPolicy.None) continue;
             var dir = Path.Combine(app.Root, app.Name, app.FolderName);
             await Changes.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 var owner = ReadOwner(dir, app.Name, app.FolderName);
-                if (owner.Menu.HasValue || owner.CatalogKey != app.CatalogKey || owner.AppId != app.AppId) continue;
+                if (owner.CatalogKey != app.CatalogKey || owner.AppId != app.AppId) continue;
+                if (owner.Menu == MenuStatus.Created)
+                {
+                    _menu.MigrateWindowsLink(app);
+                    continue;
+                }
+                if (owner.Menu.HasValue || app.CatalogKey == null || !policies.TryGetValue(app.CatalogKey, out var policy) ||
+                    policy == AppMenuPolicy.None) continue;
                 var relative = (policy == AppMenuPolicy.ManifestOrCatalog ? ValidManifestTarget(dir) : null)
                     ?? RelativePath(owner.Launch);
                 var target = RequireLaunchFile(dir, relative);
